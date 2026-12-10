@@ -10,6 +10,7 @@
  * 说明：
  * - 所有贴图（星芒、针叶、辉光、雪花）均由 Canvas 程序化生成。
  * - 外部依赖仅 Three.js r160 及官方 examples 中的 addons，通过 importmap + unpkg 引入。
+ * - WebGL 不可用时自动切换到 fallback2d.js 的 Canvas 2D 兼容模式。
  * - 背景音乐读取 ./assets/bgm.mp3；受浏览器自动播放策略限制，首次点击或按键后才会响起。
  * - 不读取、不保存任何用户输入；祝福语只来自内置语料与随机组合，不写入 localStorage。
  */
@@ -3162,12 +3163,7 @@ class ChristmasApp {
   }
 
   initRenderer() {
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: dom.canvas,
-      antialias: !QUALITY.lowPower,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
+    this.renderer = this.createRenderer();
     this.renderer.setPixelRatio(this.activeDPR);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -3176,6 +3172,46 @@ class ChristmasApp {
     this.renderer.setClearColor(0x040712, 1);
     // 后处理会多次 render，关闭自动重置，便于统计整帧 draw call。
     this.renderer.info.autoReset = false;
+  }
+
+  /**
+   * 某些移动端系统浏览器会拒绝 high-performance 或带抗锯齿的 WebGL 上下文。
+   * 这里逐级放宽属性；每次失败都换一张新画布，避免旧画布被失败的上下文占用。
+   */
+  createRenderer() {
+    const attempts = [
+      { antialias: !QUALITY.lowPower, powerPreference: 'high-performance' },
+      { antialias: false, powerPreference: 'default' },
+      { antialias: false, powerPreference: 'low-power' },
+    ];
+    let lastError = null;
+
+    for (let index = 0; index < attempts.length; index += 1) {
+      if (index > 0) this.replaceSceneCanvas();
+      try {
+        return new THREE.WebGLRenderer({
+          canvas: dom.canvas,
+          alpha: false,
+          ...attempts[index],
+        });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError || new Error('无法创建 WebGL 上下文');
+  }
+
+  replaceSceneCanvas() {
+    const old = dom.canvas;
+    if (!old || !old.parentNode) return;
+    const next = document.createElement('canvas');
+    next.id = old.id || 'scene-canvas';
+    if (old.className) next.className = old.className;
+    const label = old.getAttribute('aria-label');
+    if (label) next.setAttribute('aria-label', label);
+    old.replaceWith(next);
+    dom.canvas = next;
   }
 
   initScene() {
@@ -3617,17 +3653,34 @@ class ChristmasApp {
 const app = new ChristmasApp();
 window.__xmasApp = app;
 
-try {
-  app.init();
-} catch (error) {
+/** 3D 和 2D 兼容模式都无法启动时，给出可执行的浏览器建议。 */
+function showInitFailure(error) {
   const loader = document.getElementById('scene-loading');
   if (loader) {
     loader.classList.add('is-error');
     const title = loader.querySelector('p');
     const hint = loader.querySelector('span');
-    if (title) title.textContent = '3D 场景初始化失败';
-    if (hint) hint.textContent = '请确认浏览器支持 WebGL，并通过本地静态服务器打开';
+    if (title) title.textContent = '无法启动圣诞树';
+    if (hint) hint.textContent = '当前浏览器未启用 WebGL，请改用 Chrome、Safari 或微信打开';
   }
-  // 只在确实失败时输出，正常流程不会产生任何 console 报错。
-  console.error('[ChristmasWish3D] init failed:', error);
+  console.warn('[ChristmasWish3D] init failed:', error);
+}
+
+const force2D = new URLSearchParams(window.location.search).get('mode') === '2d';
+
+try {
+  // ?mode=2d 用于验收兼容模式；正常访问仍优先使用完整的 3D 场景。
+  if (force2D) throw new Error('已通过参数请求 2D 模式');
+  app.init();
+} catch (error) {
+  // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
+  console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
+  import('./fallback2d.js?v=20261210-25')
+    .then(({ startFallback }) => {
+      if (!startFallback()) showInitFailure(error);
+    })
+    .catch((fallbackError) => {
+      console.warn('[ChristmasWish3D] 2D 兼容模式也失败:', fallbackError);
+      showInitFailure(fallbackError);
+    });
 }
