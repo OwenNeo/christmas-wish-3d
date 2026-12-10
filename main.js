@@ -3128,7 +3128,7 @@ class ChristmasApp {
     this.isComposing = false;
     this.lastLimitToast = 0;
     this.audio = new BellAudio();
-    this.bgm = new BgmPlayer('./assets/bgm.mp3');
+    this.bgm = new BgmPlayer('./assets/bgm.mp3?v=20261211-1');
     this.cameraMode = null;
   }
 
