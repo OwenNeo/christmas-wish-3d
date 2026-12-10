@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#050817" />
+  <meta name="description" content="写下你的圣诞祝福，让心愿化作彩灯，点亮一棵在星河中生长的 3D 圣诞树。" />
+  <title>星河圣诞树 · 把心愿挂上圣诞树</title>
+
+  <!-- 内联 favicon，避免浏览器额外请求 favicon.ico 造成 404 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23060a1d'/%3E%3Cpath d='M32 8l4.7 16.1L53 17l-9.8 12.9L56 40l-16.9-.5L32 56l-3.3-16.5L12 40l12.8-10.1L15 17l16.3 7.1z' fill='%23ffd782'/%3E%3C/svg%3E" />
+
+  <!-- Three.js r160 通过 importmap + unpkg CDN 以 ES Module 引入 -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <!-- 版本查询串用于避免浏览器继续使用旧版样式或脚本缓存 -->
+  <link rel="stylesheet" href="./style.css?v=20261210-22" />
+</head>
+<body>
+  <!-- 3D 画布层 -->
+  <div class="scene-shell">
+    <canvas id="scene-canvas" aria-label="星河中的 3D 圣诞树"></canvas>
+    <div class="scene-vignette" aria-hidden="true"></div>
+    <div class="scene-grain" aria-hidden="true"></div>
+  </div>
+
+  <!-- 顶部品牌 -->
+  <header class="topbar">
+    <div class="brand" aria-label="星河圣诞树">
+      <span class="brand-sigil" aria-hidden="true">✦</span>
+      <div class="brand-copy">
+        <p>CHRISTMAS WISH</p>
+        <h1>星河圣诞树</h1>
+      </div>
+    </div>
+  </header>
+
+  <main class="experience">
+    <h2 class="sr-only">写下圣诞心愿，观看彩灯沿螺旋路径点亮圣诞树；随着树慢慢生长，两侧也会渐渐亮起五颜六色的祝福。树完成后，远景烟花会环绕夜空持续绽放。</h2>
+
+    <!-- 树两侧的祝福层：DOM 文本比 3D 文字更清晰，也天然适配移动端 -->
+    <div id="blessing-layer" class="blessing-layer" aria-hidden="true"></div>
+
+    <!-- 阶段提示 -->
+    <div id="stage-caption" class="stage-caption" aria-live="polite">
+      <span class="caption-star" aria-hidden="true">✦</span>
+      <span id="caption-text">许下一个心愿，让整棵树为你亮起</span>
+    </div>
+
+    <!-- 阶段 1：底部固定许愿输入栏 -->
+    <div id="wish-dock" class="wish-dock">
+      <div class="wish-halo" aria-hidden="true"></div>
+      <form id="wish-form" class="wish-card" novalidate>
+        <span class="ornament-float ornament-one" aria-hidden="true">❄</span>
+        <span class="ornament-float ornament-two" aria-hidden="true">●</span>
+        <span class="ornament-float ornament-three" aria-hidden="true">✦</span>
+
+        <div class="wish-card-head">
+          <label for="wish-input" class="wish-label">你的圣诞心愿</label>
+          <span id="char-count" class="char-count" aria-live="polite">0 / 30</span>
+        </div>
+
+        <div class="wish-row">
+          <textarea
+            id="wish-input"
+            class="wish-input"
+            rows="1"
+            placeholder="写下你的圣诞祝福…"
+            aria-label="写下你的圣诞祝福，最多 30 个字符"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          ></textarea>
+          <button id="wish-submit" class="light-btn" type="submit" disabled>
+            <span>点亮</span>
+            <i aria-hidden="true">✦</i>
+          </button>
+        </div>
+
+        <div class="wish-foot">
+          <span>Enter 送出 · Shift + Enter 换行</span>
+          <span id="input-hint">最多 30 个字符</span>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- 轻提示 -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- 星树与祝福持续一段时间后出现的重新开始入口 -->
+  <div id="finished-actions" class="finished-actions" hidden>
+    <button id="restart-btn" class="ghost-btn" type="button">
+      再写一个愿望
+      <span aria-hidden="true">↻</span>
+    </button>
+  </div>
+
+  <!-- 加载遮罩：静态导入失败时也能显示清晰提示 -->
+  <div id="scene-loading" class="scene-loading">
+    <div class="loader-star" aria-hidden="true">✦</div>
+    <p>正在点亮星河…</p>
+    <span>首次加载需下载 Three.js 模块</span>
+  </div>
+
+  <noscript>
+    <div class="noscript-note">这个页面需要启用 JavaScript 才能点亮圣诞树。</div>
+  </noscript>
+
+  <script>
+    // 模块加载超时兜底。main.js 成功启动后会设置 window.__xmasReady = true。
+    window.__xmasReady = false;
+    window.setTimeout(function () {
+      if (window.__xmasReady) return;
+      var loader = document.getElementById('scene-loading');
+      if (!loader || loader.classList.contains('is-error')) return;
+      loader.classList.add('is-error');
+      loader.querySelector('p').textContent = '3D 引擎加载失败';
+      loader.querySelector('span').textContent = '请检查网络连接后刷新页面重试';
+    }, 12000);
+  </script>
+  <script type="module" src="./main.js?v=20261210-23"></script>
+</body>
+</html>

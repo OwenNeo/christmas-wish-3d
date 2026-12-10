@@ -1,0 +1,7 @@
+# 本地编辑器与 Claude Code 配置，不进入公开仓库
+.claude/
+
+# 系统临时文件与日志
+.DS_Store
+Thumbs.db
+*.log
