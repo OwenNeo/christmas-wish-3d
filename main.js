@@ -207,7 +207,7 @@ function detectQuality() {
       lowPower: true,
       starCount: 1350,
       snowCount: 880,
-      needleCount: 6000,
+      needleCount: 9000,
       treeLightCount: 135,
       trailCount: 96,
       dpr: Math.min(window.devicePixelRatio || 1, 1.45),
@@ -222,7 +222,7 @@ function detectQuality() {
     lowPower: false,
     starCount: width < 1200 ? 2100 : 2900,
     snowCount: 1650,
-    needleCount: 10800,
+    needleCount: 16000,
     treeLightCount: 260,
     trailCount: 160,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
@@ -1433,7 +1433,8 @@ class ChristmasTree {
   /**
    * 生成粒子树：
    * - 68% 分枝粒子，按十层枝条组织，形成清晰的层间空隙；
-   * - 32% 体积雪雾，从内部撑起圆锥体积，同时保留不规则轮廓；
+   * - 22% 外轮廓粒子，沿每层枝条末端向外铺开，强化树冠剪影；
+   * - 剩余体积雪雾从内部撑起圆锥体积，同时保留不规则轮廓；
    * - 每颗粒子拥有随机亮度、闪烁相位与星芒权重。
    */
   createParticleCloud(count) {
@@ -1444,17 +1445,19 @@ class ChristmasTree {
     const phases = new Float32Array(count);
     const sparkles = new Float32Array(count);
     const alphas = new Float32Array(count);
+    const perimeters = new Float32Array(count);
     const color = new THREE.Color();
     const heightRange = this.topY - this.baseY;
     let index = 0;
 
-    const writePoint = (x, y, z, innerColor, outerColor, branchT, isSparkle) => {
+    const writePoint = (x, y, z, innerColor, outerColor, branchT, isSparkle, perimeter = 0) => {
       if (index >= count) return;
       const normalizedY = clamp((y - this.baseY) / heightRange, 0, 1);
       positions[index * 3] = x;
       positions[index * 3 + 1] = y;
       positions[index * 3 + 2] = z;
       heights[index] = normalizedY;
+      perimeters[index] = perimeter;
 
       const colorRoll = this.random();
       if (branchT > 0.72 && colorRoll < 0.022) {
@@ -1495,9 +1498,86 @@ class ChristmasTree {
     ];
     const totalBranches = tiers.reduce((sum, tier) => sum + tier.branches, 0);
 
-    // 76% 粒子组成可见枝条，24% 作为体积雪雾，让枝条之间仍有空气感。
-    const branchBudget = Math.floor(count * 0.76);
+    // 68% 粒子组成可见枝条，22% 沿枝条末端向外铺出轮廓，剩余作为体积雪雾。
+    const branchBudget = Math.floor(count * 0.68);
     const pointsPerBranch = Math.max(5, Math.floor(branchBudget / totalBranches));
+
+    // 轮廓层先写入缓冲区：性能降级时即使裁掉后段雪雾，也能优先保住树的剪影。
+    // 每一层先沿径向铺开几条长枝，再在枝条外缘补少量绒状粒子；
+    // 这些点只在树的外围出现，和内部雪雾区分开，远看会形成清晰的层状树冠。
+    const outlineBudget = Math.floor(count * 0.22);
+    const totalTierRadius = tiers.reduce((sum, tier) => sum + tier.radius, 0);
+    let outlineWritten = 0;
+
+    tiers.forEach((tier, tierIndex) => {
+      if (outlineWritten >= outlineBudget) return;
+      const tierY = this.baseY + tier.h * heightRange;
+      const share = Math.max(1, Math.floor(outlineBudget * (tier.radius / totalTierRadius)));
+      const fanCount = Math.max(3, Math.floor((share * 0.7) / 7));
+      const outlineInner = new THREE.Color().setHSL(
+        0.34 + this.random() * 0.05,
+        0.6 + this.random() * 0.18,
+        0.22 + this.random() * 0.1
+      );
+      const outlineOuter = new THREE.Color().setHSL(
+        0.38 + this.random() * 0.06,
+        0.44 + this.random() * 0.18,
+        0.44 + this.random() * 0.12
+      );
+
+      // 用分布均匀的径向长枝把这一层的轮廓撑出来。
+      for (let fan = 0; fan < fanCount && outlineWritten < share && outlineWritten < outlineBudget; fan += 1) {
+        const angle = (fan / fanCount) * TAU
+          + tier.phase
+          + (this.random() - 0.5) * 0.32;
+        const reach = tier.radius
+          * (this.random() < 0.16 ? 0.86 : 1)
+          * (0.98 + this.random() * 0.2);
+        const droop = tier.droop * (0.55 + this.random() * 0.7);
+        const rootY = (this.random() - 0.5) * 0.12;
+
+        for (let step = 0; step < 7 && outlineWritten < share && outlineWritten < outlineBudget; step += 1) {
+          const t = step / 6;
+          const radialT = 0.58 + t * 0.54;
+          const radial = reach * radialT;
+          const y = tierY + rootY
+            + Math.sin(radialT * Math.PI) * 0.07
+            - droop * Math.pow(radialT, 1.5)
+            + (this.random() - 0.5) * 0.08;
+          writePoint(
+            Math.cos(angle) * radial,
+            y,
+            Math.sin(angle) * radial,
+            outlineInner,
+            outlineOuter,
+            0.86 + this.random() * 0.14,
+            t > 0.72 && this.random() < 0.18,
+            1
+          );
+          outlineWritten += 1;
+        }
+      }
+
+      // 再用一层随机绒点填补层与层之间的外缘，避免轮廓变成过于规则的圆环。
+      while (outlineWritten < share && outlineWritten < outlineBudget) {
+        const angle = this.random() * TAU;
+        const radial = tier.radius * (0.96 + this.random() * 0.22);
+        const y = tierY
+          - tier.droop * (0.35 + this.random() * 0.9)
+          + (this.random() - 0.5) * 0.34;
+        writePoint(
+          Math.cos(angle) * radial,
+          y,
+          Math.sin(angle) * radial,
+          outlineInner,
+          outlineOuter,
+          0.9 + this.random() * 0.1,
+          this.random() < 0.16,
+          1
+        );
+        outlineWritten += 1;
+      }
+    });
 
     tiers.forEach((tier, tierIndex) => {
       const tierY = this.baseY + tier.h * heightRange;
@@ -1548,7 +1628,8 @@ class ChristmasTree {
             innerColor,
             outerColor,
             t,
-            t > 0.78 && this.random() < 0.26
+            t > 0.78 && this.random() < 0.26,
+            t > 0.68 ? 0.55 : 0
           );
         }
 
@@ -1565,7 +1646,8 @@ class ChristmasTree {
             innerColor,
             outerColor,
             1,
-            true
+            true,
+            0.9
           );
         }
       }
@@ -1617,6 +1699,7 @@ class ChristmasTree {
     geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
     geometry.setAttribute('aSparkle', new THREE.BufferAttribute(sparkles, 1));
     geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+    geometry.setAttribute('aPerimeter', new THREE.BufferAttribute(perimeters, 1));
 
     const material = new THREE.ShaderMaterial({
       uniforms: this.particleUniforms,
@@ -1630,6 +1713,7 @@ class ChristmasTree {
         attribute float aPhase;
         attribute float aSparkle;
         attribute float aAlpha;
+        attribute float aPerimeter;
         varying vec3 vColor;
         varying float vAlpha;
         varying float vSparkle;
@@ -1654,11 +1738,16 @@ class ChristmasTree {
           float swirl = sin(uTime * 0.88 + aHeight * 6.4 + aPhase * 0.35);
           float flowReach = 0.35 + aHeight;
           float radialFlow = sin(uTime * 1.08 - aHeight * 7.6 + aPhase * 0.55);
+          // 外轮廓粒子沿半径方向轻轻呼吸，让每一层树冠向外铺开。
+          float outlinePulse = sin(uTime * 0.95 - aHeight * 5.2 + aPhase * 0.35);
 
           transformed.x += tangentDir.x * swirl * 0.12 * flowReach;
           transformed.z += tangentDir.y * swirl * 0.12 * flowReach;
           transformed.x += radialDir.x * radialFlow * 0.032 * flowReach;
           transformed.z += radialDir.y * radialFlow * 0.032 * flowReach;
+          transformed.x += radialDir.x * outlinePulse * 0.042 * aPerimeter * flowReach;
+          transformed.z += radialDir.y * outlinePulse * 0.042 * aPerimeter * flowReach;
+          transformed.y += sin(uTime * 1.08 + aHeight * 4.0 + aPhase) * 0.01 * aPerimeter;
 
           // 原有风摆保留一小部分，避免整棵树像刚性旋转。
           float wind = sin(uTime * 0.66 + aPhase + position.y * 0.72) * 0.022;
@@ -1675,13 +1764,15 @@ class ChristmasTree {
           float sparkleWave = pow(twinkle, 5.0) * aSparkle;
           float pointSize = aSize * uPixelRatio * (106.0 / max(8.0, -mvPosition.z));
           pointSize *= (0.62 + 0.38 * appear)
-            * (0.72 + 0.38 * twinkle + sparkleWave * 0.46 + flowGlow * 0.4);
-          gl_PointSize = clamp(pointSize, 0.0, 28.0);
+            * (0.72 + 0.38 * twinkle + sparkleWave * 0.46 + flowGlow * 0.4)
+            * (1.0 + aPerimeter * 0.15);
+          gl_PointSize = clamp(pointSize, 0.0, 30.0);
           gl_Position = projectionMatrix * mvPosition;
 
-          vColor = aColor * (0.7 + 0.5 * twinkle + flowGlow * 0.62);
+          vColor = aColor * (0.7 + 0.5 * twinkle + flowGlow * 0.62 + aPerimeter * 0.08);
           vAlpha = appear * aAlpha
-            * clamp(0.26 + 0.68 * twinkle + flowGlow * 0.24, 0.0, 1.0);
+            * clamp(0.26 + 0.68 * twinkle + flowGlow * 0.24, 0.0, 1.0)
+            * (1.0 + aPerimeter * 0.16);
           vSparkle = aSparkle;
         }
       `,
