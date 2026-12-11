@@ -1432,9 +1432,9 @@ class ChristmasTree {
 
   /**
    * 生成粒子树：
-   * - 68% 分枝粒子，按十层枝条组织，形成清晰的层间空隙；
-   * - 22% 外轮廓粒子，沿每层枝条末端向外铺开，强化树冠剪影；
-   * - 剩余体积雪雾从内部撑起圆锥体积，同时保留不规则轮廓；
+   * - 93% 粒子组成向斜下方伸展的枝叶：主枝、两侧针叶和参差的枝梢；
+   * - 每层枝条的伸出长度、下垂角度和缺枝位置都独立随机，避免堆成圆锥；
+   * - 剩余 7% 用很淡的体积雪雾填补枝间空隙，不抢枝叶轮廓；
    * - 每颗粒子拥有随机亮度、闪烁相位与星芒权重。
    */
   createParticleCloud(count) {
@@ -1483,101 +1483,25 @@ class ChristmasTree {
       index += 1;
     };
 
-    // 每一层是一圈向下微微垂落的枝条，层与层之间保留空隙。
+    // 每层枝条从树干向外、向斜下方伸展；层与层之间保留明显的空隙。
     const tiers = [
-      { h: 0.045, radius: 4.02, branches: 18, droop: 0.38, phase: 0.15 },
-      { h: 0.155, radius: 3.67, branches: 17, droop: 0.36, phase: 1.1 },
-      { h: 0.27, radius: 3.28, branches: 16, droop: 0.32, phase: 2.0 },
-      { h: 0.385, radius: 2.86, branches: 14, droop: 0.29, phase: 0.45 },
-      { h: 0.5, radius: 2.42, branches: 13, droop: 0.24, phase: 1.55 },
-      { h: 0.61, radius: 1.96, branches: 11, droop: 0.21, phase: 2.7 },
-      { h: 0.72, radius: 1.5, branches: 10, droop: 0.17, phase: 0.8 },
-      { h: 0.82, radius: 1.04, branches: 8, droop: 0.14, phase: 1.9 },
-      { h: 0.9, radius: 0.62, branches: 6, droop: 0.1, phase: 0.2 },
-      { h: 0.965, radius: 0.28, branches: 4, droop: 0.08, phase: 1.4 },
+      { h: 0.035, radius: 4.02, branches: 14, droop: 0.52, phase: 0.15 },
+      { h: 0.12, radius: 3.82, branches: 13, droop: 0.54, phase: 0.9 },
+      { h: 0.205, radius: 3.58, branches: 12, droop: 0.51, phase: 1.65 },
+      { h: 0.29, radius: 3.3, branches: 11, droop: 0.48, phase: 2.4 },
+      { h: 0.375, radius: 3.0, branches: 10, droop: 0.45, phase: 0.45 },
+      { h: 0.46, radius: 2.68, branches: 9, droop: 0.42, phase: 1.2 },
+      { h: 0.545, radius: 2.32, branches: 8, droop: 0.38, phase: 1.95 },
+      { h: 0.63, radius: 1.92, branches: 7, droop: 0.34, phase: 0.7 },
+      { h: 0.715, radius: 1.5, branches: 6, droop: 0.3, phase: 1.45 },
+      { h: 0.8, radius: 1.04, branches: 5, droop: 0.25, phase: 2.2 },
+      { h: 0.885, radius: 0.58, branches: 4, droop: 0.2, phase: 0.25 },
     ];
     const totalBranches = tiers.reduce((sum, tier) => sum + tier.branches, 0);
 
-    // 68% 粒子组成可见枝条，22% 沿枝条末端向外铺出轮廓，剩余作为体积雪雾。
-    const branchBudget = Math.floor(count * 0.68);
-    const pointsPerBranch = Math.max(5, Math.floor(branchBudget / totalBranches));
-
-    // 轮廓层先写入缓冲区：性能降级时即使裁掉后段雪雾，也能优先保住树的剪影。
-    // 每一层先沿径向铺开几条长枝，再在枝条外缘补少量绒状粒子；
-    // 这些点只在树的外围出现，和内部雪雾区分开，远看会形成清晰的层状树冠。
-    const outlineBudget = Math.floor(count * 0.22);
-    const totalTierRadius = tiers.reduce((sum, tier) => sum + tier.radius, 0);
-    let outlineWritten = 0;
-
-    tiers.forEach((tier, tierIndex) => {
-      if (outlineWritten >= outlineBudget) return;
-      const tierY = this.baseY + tier.h * heightRange;
-      const share = Math.max(1, Math.floor(outlineBudget * (tier.radius / totalTierRadius)));
-      const fanCount = Math.max(3, Math.floor((share * 0.7) / 7));
-      const outlineInner = new THREE.Color().setHSL(
-        0.34 + this.random() * 0.05,
-        0.6 + this.random() * 0.18,
-        0.22 + this.random() * 0.1
-      );
-      const outlineOuter = new THREE.Color().setHSL(
-        0.38 + this.random() * 0.06,
-        0.44 + this.random() * 0.18,
-        0.44 + this.random() * 0.12
-      );
-
-      // 用分布均匀的径向长枝把这一层的轮廓撑出来。
-      for (let fan = 0; fan < fanCount && outlineWritten < share && outlineWritten < outlineBudget; fan += 1) {
-        const angle = (fan / fanCount) * TAU
-          + tier.phase
-          + (this.random() - 0.5) * 0.32;
-        const reach = tier.radius
-          * (this.random() < 0.16 ? 0.86 : 1)
-          * (0.98 + this.random() * 0.2);
-        const droop = tier.droop * (0.55 + this.random() * 0.7);
-        const rootY = (this.random() - 0.5) * 0.12;
-
-        for (let step = 0; step < 7 && outlineWritten < share && outlineWritten < outlineBudget; step += 1) {
-          const t = step / 6;
-          const radialT = 0.58 + t * 0.54;
-          const radial = reach * radialT;
-          const y = tierY + rootY
-            + Math.sin(radialT * Math.PI) * 0.07
-            - droop * Math.pow(radialT, 1.5)
-            + (this.random() - 0.5) * 0.08;
-          writePoint(
-            Math.cos(angle) * radial,
-            y,
-            Math.sin(angle) * radial,
-            outlineInner,
-            outlineOuter,
-            0.86 + this.random() * 0.14,
-            t > 0.72 && this.random() < 0.18,
-            1
-          );
-          outlineWritten += 1;
-        }
-      }
-
-      // 再用一层随机绒点填补层与层之间的外缘，避免轮廓变成过于规则的圆环。
-      while (outlineWritten < share && outlineWritten < outlineBudget) {
-        const angle = this.random() * TAU;
-        const radial = tier.radius * (0.96 + this.random() * 0.22);
-        const y = tierY
-          - tier.droop * (0.35 + this.random() * 0.9)
-          + (this.random() - 0.5) * 0.34;
-        writePoint(
-          Math.cos(angle) * radial,
-          y,
-          Math.sin(angle) * radial,
-          outlineInner,
-          outlineOuter,
-          0.9 + this.random() * 0.1,
-          this.random() < 0.16,
-          1
-        );
-        outlineWritten += 1;
-      }
-    });
+    // 93% 粒子用于形成斜下伸展的枝叶，剩余保持很低比例的内部雪雾，避免堆成一团。
+    const branchBudget = Math.floor(count * 0.93);
+    const pointsPerBranch = Math.max(10, Math.floor(branchBudget / totalBranches));
 
     tiers.forEach((tier, tierIndex) => {
       const tierY = this.baseY + tier.h * heightRange;
@@ -1592,62 +1516,111 @@ class ChristmasTree {
         0.42 + this.random() * 0.18,
         0.4 + this.random() * 0.14
       );
+      const branchCount = tier.branches;
 
-      for (let branchIndex = 0; branchIndex < tier.branches; branchIndex += 1) {
-        // 偶尔整根缺枝，让树冠出现自然的缺口。
-        if (tierIndex > 0 && this.random() < 0.08) continue;
-        const angle = (branchIndex / tier.branches) * TAU
+      for (let branchIndex = 0; branchIndex < branchCount; branchIndex += 1) {
+        // 保留一些缺枝，让每层不是规整的圆盘。
+        if (this.random() < (tierIndex < 2 ? 0.04 : 0.12)) continue;
+
+        const angle = (branchIndex / branchCount) * TAU
           + tier.phase
-          + (this.random() - 0.5) * 0.2;
-        const branchLength = tier.radius * (0.72 + this.random() * 0.48);
-        // 少数短枝与长枝构成不规则树冠。
-        const branchBias = this.random() < 0.16 ? 0.55 + this.random() * 0.25 : 1;
-        const reach = branchLength * branchBias;
-        const droop = tier.droop * (0.58 + this.random() * 0.92);
-        const branchRootY = (this.random() - 0.5) * 0.24;
+          + (this.random() - 0.5) * 0.26;
+        // 长短枝交替，枝梢位置尽量参差。
+        let reachScale = 0.58 + this.random() * 0.5;
+        if (this.random() < 0.2) reachScale *= 0.62 + this.random() * 0.22;
+        if (this.random() < 0.12) reachScale *= 1.12;
+        const reach = tier.radius * reachScale;
+        const droop = tier.droop * (0.72 + this.random() * 1.12)
+          + reach * (0.02 + this.random() * 0.055);
+        const rootY = tierY + (this.random() - 0.5) * 0.3;
+        const arch = 0.03 + this.random() * 0.07;
+        const branchPhase = this.random() * TAU;
+        const floorY = this.baseY + 0.035;
 
-        for (let step = 0; step < pointsPerBranch; step += 1) {
-          const t = clamp((step + this.random() * 0.95) / Math.max(1, pointsPerBranch - 1), 0, 1);
-          const radial = lerp(0.055, reach, Math.pow(t, 0.82));
-          const sideScatter = (this.random() - 0.5) * (0.045 + t * (0.15 + this.random() * 0.16));
-          const twigAngle = angle + (this.random() - 0.5) * (0.04 + t * 0.17);
-          const x = Math.cos(angle) * radial + Math.cos(angle + Math.PI / 2) * sideScatter;
-          const z = Math.sin(angle) * radial + Math.sin(angle + Math.PI / 2) * sideScatter;
-          const twigX = Math.cos(twigAngle) * radial;
-          const twigZ = Math.sin(twigAngle) * radial;
-          const y = tierY + branchRootY
-            + Math.sin(t * Math.PI) * 0.075
-            - droop * Math.pow(t, 1.72)
-            + (this.random() - 0.5) * (0.075 + t * 0.28);
-          const blendX = lerp(x, twigX, 0.32);
-          const blendZ = lerp(z, twigZ, 0.32);
+        const mainSteps = Math.max(10, Math.floor(pointsPerBranch * 0.52));
+        const leafSteps = Math.max(6, Math.floor(pointsPerBranch * 0.34));
+        const tipCount = Math.max(5, pointsPerBranch - mainSteps - leafSteps);
+
+        // 主枝：从树干向外伸展，并沿高度逐渐向斜下方垂落。
+        for (let step = 0; step < mainSteps; step += 1) {
+          const t = clamp((step + this.random() * 0.9) / Math.max(1, mainSteps - 1), 0, 1);
+          const radial = lerp(0.08, reach, Math.pow(t, 0.92));
+          const angleNow = angle
+            + Math.sin(t * 3.2 + branchPhase) * 0.018
+            + (this.random() - 0.5) * 0.03;
+          const sideScatter = (this.random() - 0.5) * (0.02 + t * 0.065);
+          const y = Math.max(
+            floorY,
+            rootY
+              + arch * Math.sin(t * Math.PI * 0.72)
+              - droop * Math.pow(t, 1.18)
+              + (this.random() - 0.5) * (0.035 + t * 0.08)
+          );
           writePoint(
-            blendX,
+            Math.cos(angleNow) * radial + Math.cos(angleNow + Math.PI / 2) * sideScatter,
             y,
-            blendZ,
+            Math.sin(angleNow) * radial + Math.sin(angleNow + Math.PI / 2) * sideScatter,
             innerColor,
             outerColor,
             t,
-            t > 0.78 && this.random() < 0.26,
-            t > 0.68 ? 0.55 : 0
+            t > 0.78 && this.random() < 0.2,
+            t > 0.72 ? 0.5 : 0
           );
         }
 
-        // 枝条末端再加几颗更亮的冰晶，形成毛茸茸、不规则的梢头。
-        const tuftCount = 3 + Math.floor(this.random() * 5);
-        for (let tuft = 0; tuft < tuftCount; tuft += 1) {
-          const tipAngle = angle + (this.random() - 0.5) * 0.24;
-          const tipRadius = reach * (0.82 + this.random() * 0.28);
-          const tipY = tierY + branchRootY - droop + (this.random() - 0.5) * 0.4;
+        // 侧叶：沿主枝向两侧伸出短针叶，每片叶子的伸出长度和下垂角度都不同。
+        for (let step = 0; step < leafSteps; step += 1) {
+          const t = clamp(
+            0.18 + (step / Math.max(1, leafSteps - 1)) * 0.8 + (this.random() - 0.5) * 0.05,
+            0,
+            1
+          );
+          const side = this.random() < 0.5 ? -1 : 1;
+          const needleAngle = angle
+            + side * (0.12 + this.random() * 0.12)
+            + (this.random() - 0.5) * 0.05;
+          const branchRadial = lerp(0.08, reach, Math.pow(t, 0.92));
+          const branchY = rootY
+            + arch * Math.sin(t * Math.PI * 0.72)
+            - droop * Math.pow(t, 1.18);
+          const needleLength = (0.08 + this.random() * 0.14) * (0.45 + t * 0.7);
+          const needleRadial = branchRadial + needleLength;
+          const needleY = Math.max(
+            floorY,
+            branchY - (0.03 + this.random() * 0.13) * (0.5 + t) + (this.random() - 0.5) * 0.04
+          );
           writePoint(
-            Math.cos(tipAngle) * tipRadius,
+            Math.cos(needleAngle) * needleRadial,
+            needleY,
+            Math.sin(needleAngle) * needleRadial,
+            innerColor,
+            outerColor,
+            clamp(t + 0.05, 0, 1),
+            this.random() < 0.1,
+            0.35
+          );
+        }
+
+        // 枝梢：再向外、向下散开一小簇，形成参差的树冠边缘。
+        const tipBaseY = rootY
+          + arch * Math.sin(Math.PI * 0.72)
+          - droop;
+        for (let tip = 0; tip < tipCount; tip += 1) {
+          const tipAngle = angle + (this.random() - 0.5) * 0.18;
+          const tipReach = reach * (0.9 + this.random() * 0.28);
+          const tipY = Math.max(
+            floorY,
+            tipBaseY - this.random() * 0.14 + (this.random() - 0.5) * 0.08
+          );
+          writePoint(
+            Math.cos(tipAngle) * tipReach,
             tipY,
-            Math.sin(tipAngle) * tipRadius,
+            Math.sin(tipAngle) * tipReach,
             innerColor,
             outerColor,
             1,
             true,
-            0.9
+            1
           );
         }
       }
