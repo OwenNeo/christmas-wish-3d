@@ -1502,6 +1502,8 @@ class ChristmasTree {
     // 93% 粒子用于形成斜下伸展的枝叶，剩余保持很低比例的内部雪雾，避免堆成一团。
     const branchBudget = Math.floor(count * 0.93);
     const pointsPerBranch = Math.max(10, Math.floor(branchBudget / totalBranches));
+    // 树冠比螺旋轨迹所在的包络再宽一圈，让枝叶从外侧包住轨迹，而不是轨迹贴在树表面。
+    const crownWidthScale = 1.13;
 
     tiers.forEach((tier, tierIndex) => {
       const tierY = this.baseY + tier.h * heightRange;
@@ -1529,7 +1531,7 @@ class ChristmasTree {
         let reachScale = 0.58 + this.random() * 0.5;
         if (this.random() < 0.2) reachScale *= 0.62 + this.random() * 0.22;
         if (this.random() < 0.12) reachScale *= 1.12;
-        const reach = tier.radius * reachScale;
+        const reach = tier.radius * crownWidthScale * reachScale;
         const droop = tier.droop * (0.72 + this.random() * 1.12)
           + reach * (0.02 + this.random() * 0.055);
         const rootY = tierY + (this.random() - 0.5) * 0.3;
@@ -1830,16 +1832,17 @@ class ChristmasTree {
   }
 
   /**
-   * 银白螺旋光带：沿原来三股螺旋路径铺发光粒子，不再使用连续 Line。
-   * 粒子在路径两侧有轻微抖动，远看是一条流动的银色星河，近看是独立的细闪。
+   * 银白螺旋轨迹：用一条细主线和两股更淡的副线组成，不再叠成厚光带。
+   * 主线上每隔一段放一颗小亮珠，粒子在路径两侧只做很轻的抖动，近看能看到细密层次。
    */
   createGarlandParticles() {
     const strands = [
-      { phase: 0, yOffset: 0.03, color: 0xe4f4ff, alpha: 0.7 },
-      { phase: 0.018, yOffset: -0.022, color: 0x9bd8ff, alpha: 0.46 },
-      { phase: -0.018, yOffset: 0.055, color: 0xffffff, alpha: 0.34 },
+      { phase: 0, yOffset: 0.012, color: 0xeaf7ff, alpha: 0.78, sizeScale: 1, sparkChance: 0.06 },
+      { phase: 0.014, yOffset: -0.016, color: 0xa9e2ff, alpha: 0.28, sizeScale: 0.62, sparkChance: 0 },
+      { phase: -0.014, yOffset: 0.022, color: 0xffffff, alpha: 0.24, sizeScale: 0.48, sparkChance: 0 },
     ];
-    const perStrand = QUALITY.lowPower ? 540 : 840;
+    // 主轨迹更密但更细，另外两股只做轻微副线，远看是一条细亮线而不是厚光带。
+    const perStrand = QUALITY.lowPower ? 700 : 1080;
     const total = strands.length * perStrand;
     const positions = new Float32Array(total * 3);
     const colors = new Float32Array(total * 3);
@@ -1856,13 +1859,14 @@ class ChristmasTree {
       for (let i = 0; i < perStrand; i += 1) {
         const t = i / Math.max(1, perStrand - 1);
         const y = lerp(this.baseY + 0.28, this.topY - 0.12, t) + strand.yOffset
-          + (this.random() - 0.5) * 0.045;
+          + (this.random() - 0.5) * 0.028;
         const angle = t * TAU * 4.15 + 0.35 + strand.phase
           + Math.sin(t * 19.0) * 0.012
-          + (this.random() - 0.5) * 0.022;
-        const radius = this.getRadiusAtY(y) + 0.09
+          + (this.random() - 0.5) * 0.015;
+        // 螺旋位于树冠内侧，外圈枝叶会越过它，形成“树包住轨迹”的层次。
+        const radius = this.getRadiusAtY(y) * 0.8 + 0.04
           + Math.sin(t * 27.0) * 0.018
-          + (this.random() - 0.5) * 0.04;
+          + (this.random() - 0.5) * 0.024;
         positions[index * 3] = Math.cos(angle) * radius;
         positions[index * 3 + 1] = y;
         positions[index * 3 + 2] = Math.sin(angle) * radius;
@@ -1878,16 +1882,18 @@ class ChristmasTree {
         colors[index * 3 + 1] = color.g;
         colors[index * 3 + 2] = color.b;
 
-        const isSpark = bright > 0.9;
+        // 主线每隔一段放一颗中等大小的亮珠，再保留少量随机闪点；副线不抢主线。
+        const isBead = strand.sparkChance > 0 && i % 29 === 0;
+        const isSpark = isBead || (strand.sparkChance > 0 && bright > 1 - strand.sparkChance);
         heights[index] = clamp((y - this.baseY) / heightRange, 0, 1);
         sizes[index] = isSpark
-          ? 1.8 + this.random() * 1.4
-          : 0.5 + Math.pow(this.random(), 1.5) * 0.9;
+          ? 1.5 + this.random() * 0.75
+          : (0.36 + Math.pow(this.random(), 1.65) * 0.55) * strand.sizeScale;
         alphas[index] = isSpark
-          ? 0.62 + this.random() * 0.3
-          : strand.alpha * (0.32 + this.random() * 0.42);
+          ? 0.58 + this.random() * 0.27
+          : strand.alpha * (0.48 + this.random() * 0.4);
         phases[index] = this.random() * TAU;
-        sparkles[index] = isSpark ? 0.75 : 0;
+        sparkles[index] = isSpark ? 0.72 : 0;
         index += 1;
       }
     });
