@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#050817" />
-  <meta name="description" content="打开一份藏在星河里的圣诞礼物，让星光沿轨迹点亮一棵在星河中生长的 3D 圣诞树。" />
-  <title>星河圣诞树 · 打开你的圣诞礼物</title>
+  <meta name="description" content="写下你的圣诞祝福，让心愿化作彩灯，点亮一棵在星河中生长的 3D 圣诞树。" />
+  <title>星河圣诞树 · 把心愿挂上圣诞树</title>
 
   <!-- 内联 favicon，避免浏览器额外请求 favicon.ico 造成 404 -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23060a1d'/%3E%3Cpath d='M32 8l4.7 16.1L53 17l-9.8 12.9L56 40l-16.9-.5L32 56l-3.3-16.5L12 40l12.8-10.1L15 17l16.3 7.1z' fill='%23ffd782'/%3E%3C/svg%3E" />
@@ -21,7 +21,7 @@
   </script>
 
   <!-- 版本查询串用于避免浏览器继续使用旧版样式或脚本缓存 -->
-  <link rel="stylesheet" href="./style.css?v=20261211-6" />
+  <link rel="stylesheet" href="./style.css?v=20261211-7" />
 </head>
 <body>
   <!-- 3D 画布层 -->
@@ -36,14 +36,14 @@
     <div class="brand" aria-label="星河圣诞树">
       <span class="brand-sigil" aria-hidden="true">✦</span>
       <div class="brand-copy">
-        <p>CHRISTMAS GIFT</p>
+        <p>CHRISTMAS WISH</p>
         <h1>星河圣诞树</h1>
       </div>
     </div>
   </header>
 
   <main class="experience">
-    <h2 class="sr-only">打开屏幕下方的圣诞礼盒，观看星光从礼盒升起并沿螺旋轨迹点亮圣诞树；随着树慢慢生长，两侧也会渐渐亮起五颜六色的祝福。树完成后，远景烟花会环绕夜空持续绽放。</h2>
+    <h2 class="sr-only">写下圣诞心愿，观看彩灯沿螺旋路径点亮圣诞树；随着树慢慢生长，两侧也会渐渐亮起五颜六色的祝福。树完成后，远景烟花会环绕夜空持续绽放。</h2>
 
     <!-- 树两侧的祝福层：DOM 文本比 3D 文字更清晰，也天然适配移动端 -->
     <div id="blessing-layer" class="blessing-layer" aria-hidden="true"></div>
@@ -51,37 +51,44 @@
     <!-- 阶段提示 -->
     <div id="stage-caption" class="stage-caption" aria-live="polite">
       <span class="caption-star" aria-hidden="true">✦</span>
-      <span id="caption-text">打开礼盒，让整棵树为你亮起</span>
+      <span id="caption-text">许下一个心愿，让整棵树为你亮起</span>
     </div>
 
-    <!-- 阶段 1：点击礼盒开盖，星光从盒中升起 -->
-    <div id="wish-dock" class="wish-dock gift-dock">
+    <!-- 阶段 1：底部固定许愿输入栏 -->
+    <div id="wish-dock" class="wish-dock">
       <div class="wish-halo" aria-hidden="true"></div>
-      <button id="gift-box" class="gift-box" type="button" aria-label="打开圣诞礼盒，开始点亮圣诞树">
-        <span class="gift-sparkles" aria-hidden="true">
-          <i class="gift-sparkle is-one">✦</i>
-          <i class="gift-sparkle is-two">✧</i>
-          <i class="gift-sparkle is-three">✦</i>
-          <i class="gift-sparkle is-four">·</i>
-        </span>
-        <span class="gift-base" aria-hidden="true">
-          <span class="gift-ribbon is-vertical"></span>
-          <span class="gift-ribbon is-horizontal"></span>
-          <span class="gift-shine"></span>
-          <span class="gift-glow"></span>
-          <span class="gift-label">CHRISTMAS GIFT</span>
-        </span>
-        <span class="gift-lid" aria-hidden="true">
-          <span class="gift-lid-ribbon"></span>
-          <span class="gift-bow">
-            <span class="gift-bow-loop is-left"></span>
-            <span class="gift-bow-loop is-right"></span>
-            <span class="gift-bow-knot"></span>
-          </span>
-        </span>
-        <span class="gift-star" aria-hidden="true">✦</span>
-        <span class="gift-hint">轻触打开礼盒</span>
-      </button>
+      <form id="wish-form" class="wish-card" novalidate>
+        <span class="ornament-float ornament-one" aria-hidden="true">❄</span>
+        <span class="ornament-float ornament-two" aria-hidden="true">●</span>
+        <span class="ornament-float ornament-three" aria-hidden="true">✦</span>
+
+        <div class="wish-card-head">
+          <label for="wish-input" class="wish-label">你的圣诞心愿</label>
+          <span id="char-count" class="char-count" aria-live="polite">0 / 30</span>
+        </div>
+
+        <div class="wish-row">
+          <textarea
+            id="wish-input"
+            class="wish-input"
+            rows="1"
+            placeholder="写下你的圣诞祝福…"
+            aria-label="写下你的圣诞祝福，最多 30 个字符"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          ></textarea>
+          <button id="wish-submit" class="light-btn" type="submit" disabled>
+            <span>点亮</span>
+            <i aria-hidden="true">✦</i>
+          </button>
+        </div>
+
+        <div class="wish-foot">
+          <span>Enter 送出 · Shift + Enter 换行</span>
+          <span id="input-hint">最多 30 个字符</span>
+        </div>
+      </form>
     </div>
   </main>
 
@@ -91,7 +98,7 @@
   <!-- 星树与祝福持续一段时间后出现的重新开始入口 -->
   <div id="finished-actions" class="finished-actions" hidden>
     <button id="restart-btn" class="ghost-btn" type="button">
-      再拆一次礼物
+      再写一个愿望
       <span aria-hidden="true">↻</span>
     </button>
   </div>
@@ -119,6 +126,6 @@
       loader.querySelector('span').textContent = '请检查网络连接后刷新页面重试';
     }, 12000);
   </script>
-  <script type="module" src="./main.js?v=20261211-22"></script>
+  <script type="module" src="./main.js?v=20261211-23"></script>
 </body>
 </html>

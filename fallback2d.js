@@ -3,10 +3,11 @@
  * ------------------------------------------------------------
  * 当系统浏览器没有启用 WebGL，或 3D 初始化失败时启用本模块。
  * 它只依赖 Canvas 2D，不加载 Three.js，也不读取或保存用户输入；
- * 开场与 3D 版一致：点击圣诞礼盒后开始点亮圣诞树。
+ * 许愿文本只用于判断是否为空，提交后立即从输入框清除。
  */
 
 const TAU = Math.PI * 2;
+const MAX_WISH_CHARS = 30;
 
 const dom = {};
 const state = {
@@ -36,6 +37,7 @@ const state = {
   toastTimer: 0,
   blessingsRunning: false,
   fireworksRunning: false,
+  isComposing: false,
   audioCtx: null,
   reduceMotion: false,
   raf: 0,
@@ -140,7 +142,11 @@ function showToast(message, duration = 1900) {
 function cacheDom() {
   dom.canvas = document.getElementById('scene-canvas');
   dom.wishDock = document.getElementById('wish-dock');
-  dom.giftBox = document.getElementById('gift-box');
+  dom.wishForm = document.getElementById('wish-form');
+  dom.wishInput = document.getElementById('wish-input');
+  dom.wishSubmit = document.getElementById('wish-submit');
+  dom.charCount = document.getElementById('char-count');
+  dom.inputHint = document.getElementById('input-hint');
   dom.stageCaption = document.getElementById('stage-caption');
   dom.captionText = document.getElementById('caption-text');
   dom.blessingLayer = document.getElementById('blessing-layer');
@@ -151,12 +157,16 @@ function cacheDom() {
 }
 
 function replaceControls() {
-  if (!dom.giftBox) return;
-  // 复制节点可以清除 3D 初始化过程中已经绑定过的点击监听器，避免重复触发。
-  const oldGift = dom.giftBox;
-  const nextGift = oldGift.cloneNode(true);
-  oldGift.replaceWith(nextGift);
-  dom.giftBox = nextGift;
+  if (!dom.wishForm) return;
+  // 复制节点可以清除 3D 初始化过程中已经绑定过的表单监听器，避免重复提交。
+  const oldForm = dom.wishForm;
+  const nextForm = oldForm.cloneNode(true);
+  oldForm.replaceWith(nextForm);
+  dom.wishForm = nextForm;
+  dom.wishInput = nextForm.querySelector('#wish-input');
+  dom.wishSubmit = nextForm.querySelector('#wish-submit');
+  dom.charCount = nextForm.querySelector('#char-count');
+  dom.inputHint = nextForm.querySelector('#input-hint');
 
   if (dom.restartBtn) {
     const oldRestart = dom.restartBtn;
@@ -167,7 +177,6 @@ function replaceControls() {
 }
 
 function prepareDom() {
-  document.body.classList.remove('scene-3d');
   document.body.classList.add('fallback-mode');
   document.body.dataset.phase = 'wish';
   replaceControls();
@@ -175,9 +184,13 @@ function prepareDom() {
   dom.blessingLayer.textContent = '';
   dom.finishedActions.hidden = true;
   dom.wishDock.classList.remove('is-leaving', 'is-hidden');
-  document.body.classList.remove('gift-opening');
-  dom.giftBox.disabled = false;
-  dom.giftBox.classList.remove('is-open');
+  dom.wishInput.disabled = false;
+  dom.wishInput.value = '';
+  dom.wishSubmit.disabled = true;
+  dom.charCount.textContent = `0 / ${MAX_WISH_CHARS}`;
+  dom.charCount.classList.remove('is-near-limit', 'is-at-limit');
+  dom.inputHint.textContent = `最多 ${MAX_WISH_CHARS} 个字符`;
+  dom.inputHint.classList.remove('is-warning');
   dom.loading.classList.remove('is-error');
   dom.toast.classList.remove('is-visible');
 }
@@ -395,8 +408,44 @@ function playChime(kind) {
   });
 }
 
+function updateCharUI() {
+  if (!dom.wishInput || !dom.charCount || !dom.wishSubmit) return;
+  const raw = dom.wishInput.value;
+  const chars = Array.from(raw);
+  const limited = chars.slice(0, MAX_WISH_CHARS).join('');
+  if (limited !== raw) {
+    dom.wishInput.value = limited;
+    showToast(`最多 ${MAX_WISH_CHARS} 个字符，留下最想说的那句`);
+  }
+  const count = Math.min(chars.length, MAX_WISH_CHARS);
+  dom.charCount.textContent = `${count} / ${MAX_WISH_CHARS}`;
+  dom.charCount.classList.toggle('is-near-limit', count >= 25 && count < MAX_WISH_CHARS);
+  dom.charCount.classList.toggle('is-at-limit', count >= MAX_WISH_CHARS);
+  dom.wishSubmit.disabled = !dom.wishInput.value.trim() || state.phase !== 'wish';
+  dom.wishInput.style.height = 'auto';
+  dom.wishInput.style.height = `${Math.min(dom.wishInput.scrollHeight, 98)}px`;
+}
+
 function bindUI() {
-  dom.giftBox.addEventListener('click', openGiftBox);
+  dom.wishInput.addEventListener('compositionstart', () => {
+    state.isComposing = true;
+  });
+  dom.wishInput.addEventListener('compositionend', () => {
+    state.isComposing = false;
+    updateCharUI();
+  });
+  dom.wishInput.addEventListener('input', () => {
+    if (!state.isComposing) updateCharUI();
+  });
+  dom.wishInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || state.isComposing) return;
+    event.preventDefault();
+    submitWish();
+  });
+  dom.wishForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitWish();
+  });
   dom.restartBtn.addEventListener('click', resetExperience);
 
   const unlockAudio = () => {
@@ -404,36 +453,43 @@ function bindUI() {
   };
   window.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
   window.addEventListener('keydown', unlockAudio, { once: true, capture: true });
+
+  updateCharUI();
 }
 
-function openGiftBox() {
+function submitWish() {
   if (state.phase !== 'wish') return;
+  const text = dom.wishInput.value.trim();
+  if (!text) {
+    showToast('先写下一句祝福，再点亮它');
+    dom.inputHint.textContent = '空的心愿无法点亮';
+    dom.inputHint.classList.add('is-warning');
+    dom.wishInput.focus();
+    return;
+  }
 
+  // 只读取文本判断是否为空；不记录、不上传，也不把用户文字放进祝福或画布。
   state.phase = 'ascending';
   document.body.dataset.phase = 'ascending';
-  document.body.classList.add('gift-opening');
   state.reveal = 0;
-  state.orb = null;
+  state.orb = {
+    start: performance.now(),
+    duration: 3600,
+  };
   state.trail = [];
-  dom.giftBox.disabled = true;
-  dom.giftBox.classList.add('is-open');
-  setStage('礼盒打开了，星光正从盒中升起', true);
+  dom.wishSubmit.disabled = true;
+  dom.wishInput.disabled = true;
+  dom.inputHint.textContent = '心愿正在化作星光…';
+  dom.wishDock.classList.add('is-leaving');
+  setStage('心愿化作一颗星，正沿螺旋轨迹上升', true);
   playChime('wish');
 
-  // 等盒盖完全翻起后星灯才出现；同一刻让礼盒开始离场。
-  later(480, () => {
-    state.orb = {
-      start: performance.now(),
-      duration: 3600,
-    };
-    dom.wishDock.classList.add('is-leaving');
-    setStage('礼盒中的星光沿螺旋轨迹上升，圣诞树正在点亮', true);
-  });
-  later(1500, () => {
+  later(900, () => {
     dom.wishDock.classList.add('is-hidden');
-    document.body.classList.remove('gift-opening');
+    // 送出后立刻清空输入内容，页面不保留用户文字。
+    dom.wishInput.value = '';
   });
-  later(620, () => startBlessings());
+  later(850, () => startBlessings());
 }
 
 function startBlessings() {
@@ -487,7 +543,7 @@ function completeWish() {
   document.body.dataset.phase = 'treeComplete';
   state.reveal = 1;
   state.orb = null;
-  setStage('星光抵达树梢，融进最亮的那颗星', true);
+  setStage('心愿抵达树梢，融进最亮的那颗星', true);
   playChime('complete');
   startFireworks();
   spawnFirework();
@@ -560,13 +616,15 @@ function resetExperience() {
   state.activeBlessings = [];
   dom.finishedActions.hidden = true;
   dom.wishDock.classList.remove('is-leaving', 'is-hidden');
-  document.body.classList.remove('gift-opening');
-  dom.giftBox.disabled = false;
-  dom.giftBox.classList.remove('is-open');
+  dom.wishInput.disabled = false;
+  dom.wishInput.value = '';
+  dom.inputHint.textContent = `最多 ${MAX_WISH_CHARS} 个字符`;
+  dom.inputHint.classList.remove('is-warning');
   dom.stageCaption.style.opacity = '';
-  setStage('打开礼盒，让整棵树为你亮起', false);
+  setStage('许下一个心愿，让整棵树为你亮起', false);
+  updateCharUI();
   if (!window.matchMedia('(pointer: coarse)').matches) {
-    window.setTimeout(() => dom.giftBox.focus(), 160);
+    window.setTimeout(() => dom.wishInput.focus(), 160);
   }
 }
 
@@ -755,7 +813,7 @@ function drawTree(time) {
   ctx.fillRect(0, 0, state.width, state.height);
 
   const pointVisible = (v) => {
-    // 未打开礼盒时保留一层很淡的树影，既不抢礼盒，也能让人看见树的位置。
+    // 未许愿时保留一层很淡的树影，既不抢输入框，也能让人看见树的位置。
     if (isWish) return 0.27;
     if (reveal >= 1) return 1;
     return smoothstep(0, 1, (reveal * 1.12 - (1 - v) * 0.86) / 0.16);
@@ -953,7 +1011,7 @@ export function startFallback() {
 
   try {
     cacheDom();
-    if (!dom.giftBox || !dom.loading) {
+    if (!dom.wishInput || !dom.wishForm || !dom.loading) {
       throw new Error('页面结构不完整，无法启动 2D 模式');
     }
     prepareDom();
@@ -966,8 +1024,7 @@ export function startFallback() {
       get phase() { return state.phase; },
       get mode() { return '2d'; },
       reset: resetExperience,
-      submit: openGiftBox,
-      openGiftBox,
+      submit: submitWish,
     };
 
     state.lastFrame = performance.now();
@@ -980,7 +1037,7 @@ export function startFallback() {
     showToast('3D 初始化不可用，已切换到轻量 2D 模式', 3600);
     later(3400, () => {
       if (state.phase === 'wish') {
-        setStage('打开礼盒，让整棵树为你亮起', false);
+        setStage('许下一个心愿，让整棵树为你亮起', false);
       }
     });
     return true;

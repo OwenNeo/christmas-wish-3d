@@ -2,17 +2,17 @@
  * 星河圣诞树 · Three.js r160 纯前端实现
  * ------------------------------------------------------------
  * 主流程：
- *   点击圣诞礼盒开盖 → 星光从盒中升起 → 星形灯沿 3D 螺旋上升
+ *   许愿输入 → 心愿化作小型星形灯 → 星形灯沿 3D 螺旋上升
  *   → 圣诞树按高度同步生长，两侧祝福随生长逐渐出现
  *   → 树完成后，环绕场景的远景烟花持续绽放
- *   → 祝福持续，可重新打开礼盒
+ *   → 祝福持续，可重新开始
  *
  * 说明：
  * - 所有贴图（星芒、针叶、辉光、雪花）均由 Canvas 程序化生成。
  * - 外部依赖仅 Three.js r160 及官方 examples 中的 addons，通过 importmap + unpkg 引入。
  * - WebGL 不可用时自动切换到 fallback2d.js 的 Canvas 2D 兼容模式。
  * - 背景音乐读取 ./assets/bgm.mp3；受浏览器自动播放策略限制，首次点击或按键后才会响起。
- * - 页面不读取、不保存用户输入；祝福语只来自内置语料与随机组合，不写入 localStorage。
+ * - 不读取、不保存任何用户输入；祝福语只来自内置语料与随机组合，不写入 localStorage。
  */
 
 import * as THREE from 'three';
@@ -21,18 +21,22 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 /* =========================================================================
  * 1. 全局常量、DOM 与工具函数
  * ========================================================================= */
 
 const TAU = Math.PI * 2;
+const MAX_WISH_CHARS = 30;
 
 const dom = {
   canvas: document.getElementById('scene-canvas'),
   wishDock: document.getElementById('wish-dock'),
-  giftBox: document.getElementById('gift-box'),
+  wishForm: document.getElementById('wish-form'),
+  wishInput: document.getElementById('wish-input'),
+  wishSubmit: document.getElementById('wish-submit'),
+  charCount: document.getElementById('char-count'),
+  inputHint: document.getElementById('input-hint'),
   stageCaption: document.getElementById('stage-caption'),
   captionText: document.getElementById('caption-text'),
   blessingLayer: document.getElementById('blessing-layer'),
@@ -162,6 +166,28 @@ const QUALITY = detectQuality();
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+
+let graphemeSegmenter = null;
+try {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    graphemeSegmenter = new Intl.Segmenter('zh-Hans', { granularity: 'grapheme' });
+  }
+} catch {
+  graphemeSegmenter = null;
+}
+
+/** 按用户感知字符（而不是 UTF-16 code unit）切分，emoji 不会被截断。 */
+function splitGraphemes(input) {
+  if (!input) return [];
+  if (graphemeSegmenter) {
+    return Array.from(graphemeSegmenter.segment(input), (part) => part.segment);
+  }
+  return Array.from(input);
+}
+
+function limitChars(input, max = MAX_WISH_CHARS) {
+  return splitGraphemes(input).slice(0, max).join('');
+}
 
 function detectQuality() {
   const width = Math.min(window.screen?.width || window.innerWidth, window.innerWidth);
@@ -293,48 +319,6 @@ function createGlowTexture() {
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
   return makeTexture(canvas);
-}
-
-/** 礼盒缎面的程序化凹凸纹理：细密织物颗粒加很淡的经纬线，近看不再像塑料。 */
-function createFabricTexture() {
-  const size = 256;
-  const canvas = makeCanvas(size);
-  const ctx = canvas.getContext('2d');
-  const random = seededRandom(20261224);
-
-  ctx.fillStyle = '#8a8a8a';
-  ctx.fillRect(0, 0, size, size);
-
-  // 很浅的经纬线，只提供布料的方向感，不会盖过礼盒本身的颜色。
-  ctx.globalAlpha = 0.08;
-  ctx.strokeStyle = '#f2f2f2';
-  ctx.lineWidth = 1;
-  for (let y = 2; y < size; y += 5) {
-    ctx.beginPath();
-    ctx.moveTo(0, y + random() * 1.2);
-    ctx.lineTo(size, y + random() * 1.2);
-    ctx.stroke();
-  }
-  for (let x = 2; x < size; x += 5) {
-    ctx.beginPath();
-    ctx.moveTo(x + random() * 1.2, 0);
-    ctx.lineTo(x + random() * 1.2, size);
-    ctx.stroke();
-  }
-
-  // 细密噪点构成缎面的轻微起伏。
-  for (let i = 0; i < 14000; i += 1) {
-    const light = random() > 0.5;
-    ctx.globalAlpha = 0.03 + random() * 0.09;
-    ctx.fillStyle = light ? '#ffffff' : '#111111';
-    ctx.fillRect(random() * size, random() * size, 1, 1);
-  }
-  ctx.globalAlpha = 1;
-
-  const texture = makeTexture(canvas, true);
-  // 凹凸贴图是数据纹理，不能按 sRGB 颜色空间采样。
-  texture.colorSpace = THREE.NoColorSpace;
-  return texture;
 }
 
 /** 程序化针叶纹理：深绿底 + 大量细针 + 少量雪光。 */
@@ -2470,738 +2454,7 @@ class GlowTrail {
 }
 
 /* =========================================================================
- * 6. 3D 圣诞礼盒：开场点击、开盖动画与闪光粒子
- * ========================================================================= */
-
-class GiftSparkles {
-  constructor(parent, count = 240) {
-    this.count = count;
-    this.age = 0;
-    this.active = false;
-    this.positions = new Float32Array(count * 3);
-    this.colors = new Float32Array(count * 3);
-    this.velocities = new Float32Array(count * 3);
-    this.color = new THREE.Color();
-
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
-    this.material = new THREE.PointsMaterial({
-      map: createStarFlareTexture(),
-      size: 0.12,
-      transparent: true,
-      opacity: 1,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexColors: true,
-      sizeAttenuation: true,
-      toneMapped: false,
-    });
-    this.points = new THREE.Points(this.geometry, this.material);
-    this.points.frustumCulled = false;
-    this.points.visible = false;
-    this.points.renderOrder = 8;
-    parent.add(this.points);
-  }
-
-  burst(originY) {
-    this.age = 0;
-    this.active = true;
-    this.points.visible = true;
-    this.material.opacity = 1;
-
-    for (let i = 0; i < this.count; i += 1) {
-      const offset = i * 3;
-      const angle = Math.random() * TAU;
-      const radius = Math.random() * 0.72;
-      this.positions[offset] = Math.cos(angle) * radius;
-      this.positions[offset + 1] = originY + Math.random() * 0.4;
-      this.positions[offset + 2] = Math.sin(angle) * radius * 0.82;
-
-      const speed = 0.75 + Math.random() * 2.3;
-      this.velocities[offset] = Math.cos(angle) * speed;
-      this.velocities[offset + 1] = 1.3 + Math.random() * 2.9;
-      this.velocities[offset + 2] = Math.sin(angle) * speed;
-
-      const roll = Math.random();
-      if (roll < 0.5) this.color.setHex(0xffe3a0);
-      else if (roll < 0.76) this.color.setHex(0xfff8dd);
-      else if (roll < 0.9) this.color.setHex(0xffa7c4);
-      else this.color.setHex(0xa8e4ff);
-      this.colors[offset] = this.color.r;
-      this.colors[offset + 1] = this.color.g;
-      this.colors[offset + 2] = this.color.b;
-    }
-
-    this.geometry.attributes.position.needsUpdate = true;
-    this.geometry.attributes.color.needsUpdate = true;
-  }
-
-  reset() {
-    this.active = false;
-    this.points.visible = false;
-  }
-
-  update(dt) {
-    if (!this.active) return;
-    this.age += dt;
-    for (let i = 0; i < this.count; i += 1) {
-      const offset = i * 3;
-      this.positions[offset] += this.velocities[offset] * dt;
-      this.positions[offset + 1] += this.velocities[offset + 1] * dt;
-      this.positions[offset + 2] += this.velocities[offset + 2] * dt;
-      this.velocities[offset] *= 0.992;
-      this.velocities[offset + 1] -= 2.6 * dt;
-      this.velocities[offset + 2] *= 0.992;
-    }
-    this.geometry.attributes.position.needsUpdate = true;
-    this.material.opacity = clamp(1 - this.age / 1.8, 0, 1);
-    if (this.age > 1.8) this.reset();
-  }
-}
-
-class GiftBox3D {
-  constructor(scene, mobile = false) {
-    this.scene = scene;
-    this.mobile = mobile;
-    this.baseY = 0.34;
-    this.group = new THREE.Group();
-    this.group.position.set(0, this.baseY, 5.0);
-    this.group.rotation.y = -0.24;
-    this.baseRotation = this.group.rotation.y;
-    this.scene.add(this.group);
-
-    // 正方形礼盒：正面宽度和整体高度接近，侧面进深与宽度一致。
-    this.bodyWidth = 2.0;
-    this.bodyHeight = 1.72;
-    this.bodyDepth = 2.0;
-    this.opened = false;
-    this.openElapsed = 0;
-    this.burstDone = false;
-    this.pickMeshes = [];
-    this.baseScale = 1;
-    this.fadeApplied = false;
-    this.modelHidden = false;
-    this.fabricTexture = createFabricTexture();
-    this.fabricTexture.repeat.set(3, 2);
-    this.starTexture = createStarFlareTexture();
-    this.starDecor = [];
-    this.orbitPivots = [];
-
-    this.redMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8f1d36,
-      roughness: 0.66,
-      metalness: 0.12,
-      emissive: 0x2c0712,
-      emissiveIntensity: 0.55,
-      bumpMap: this.fabricTexture,
-      bumpScale: 0.012,
-    });
-    this.deepRedMaterial = new THREE.MeshStandardMaterial({
-      color: 0x3e0a18,
-      roughness: 0.52,
-      metalness: 0.18,
-      emissive: 0x1d040b,
-      emissiveIntensity: 0.4,
-    });
-    this.goldMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffd68d,
-      roughness: 0.44,
-      metalness: 0.52,
-      emissive: 0x6b3d0d,
-      emissiveIntensity: 0.5,
-      bumpMap: this.fabricTexture,
-      bumpScale: 0.005,
-    });
-    this.interiorMaterial = new THREE.MeshStandardMaterial({
-      color: 0x17040b,
-      roughness: 0.75,
-      metalness: 0.08,
-      emissive: 0x300912,
-      emissiveIntensity: 0.7,
-    });
-    // 蝴蝶结改成柔和的奶油白缎面，不再使用黄色织带，和盒内衬形成同一套配色。
-    // 缎带用带 sheen 的物理材质，边缘会有一层柔和的织物反光，而不是塑料片。
-    this.bowMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xf5dfbb,
-      roughness: 0.52,
-      metalness: 0.08,
-      emissive: 0x3a2410,
-      emissiveIntensity: 0.2,
-      sheen: 0.6,
-      sheenColor: 0xffe6c0,
-      sheenRoughness: 0.55,
-      bumpMap: this.fabricTexture,
-      bumpScale: 0.012,
-    });
-    // 蝴蝶结的结心和飘带用略深一档的香槟色，制造层次而不是一整块白。
-    this.bowShadeMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xd8b27a,
-      roughness: 0.6,
-      metalness: 0.06,
-      emissive: 0x2c1a08,
-      emissiveIntensity: 0.18,
-      sheen: 0.45,
-      sheenColor: 0xffd7a2,
-      sheenRoughness: 0.6,
-      bumpMap: this.fabricTexture,
-      bumpScale: 0.012,
-    });
-    // 盒盖内侧的浅香槟色内衬，开盖时能看见一层细腻的里布。
-    this.creamMaterial = new THREE.MeshStandardMaterial({
-      color: 0xf3ddb9,
-      roughness: 0.56,
-      metalness: 0.05,
-      emissive: 0x3a2714,
-      emissiveIntensity: 0.24,
-      bumpMap: this.fabricTexture,
-      bumpScale: 0.008,
-    });
-    // 正面星星徽记用偏暖白的微发光材质，代替原来的黄色装饰带。
-    this.starLightMaterial = new THREE.MeshStandardMaterial({
-      color: 0xfff2ca,
-      roughness: 0.34,
-      metalness: 0.24,
-      emissive: 0xffb45e,
-      emissiveIntensity: 1.25,
-    });
-    this.giftMaterials = [
-      this.redMaterial,
-      this.deepRedMaterial,
-      this.goldMaterial,
-      this.interiorMaterial,
-      this.bowMaterial,
-      this.bowShadeMaterial,
-      this.creamMaterial,
-      this.starLightMaterial,
-    ];
-
-    this.build();
-    this.sparkles = new GiftSparkles(this.group, 240);
-    this.setViewport(mobile);
-  }
-
-  addMesh(mesh, parent = this.group) {
-    parent.add(mesh);
-    this.pickMeshes.push(mesh);
-    return mesh;
-  }
-
-  addStrip(width, height, depth, x, y, z, parent = this.group, material = this.bowMaterial) {
-    // 细缎带保留圆角截面，尺寸克制，不再用厚方块贴条。
-    const radius = Math.min(width, height, depth) * 0.3;
-    const geometry = new RoundedBoxGeometry(width, height, depth, 2, Math.max(0.002, radius));
-    const strip = new THREE.Mesh(geometry, material);
-    strip.position.set(x, y, z);
-    return this.addMesh(strip, parent);
-  }
-
-  addStarDecor(parent, placements, phase, size) {
-    const count = placements.length;
-    if (!count) return null;
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-    const color = new THREE.Color();
-
-    placements.forEach((item, index) => {
-      positions[index * 3] = item[0];
-      positions[index * 3 + 1] = item[1];
-      positions[index * 3 + 2] = item[2];
-      color.setHex(item[3]);
-      colors[index * 3] = color.r;
-      colors[index * 3 + 1] = color.g;
-      colors[index * 3 + 2] = color.b;
-    });
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const material = new THREE.PointsMaterial({
-      map: this.starTexture,
-      size,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.86,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      sizeAttenuation: true,
-      toneMapped: false,
-    });
-    const points = new THREE.Points(geometry, material);
-    points.frustumCulled = false;
-    points.renderOrder = 6;
-    parent.add(points);
-
-    this.starDecor.push({ points, material, baseSize: size, phase });
-    return points;
-  }
-
-  updateStarDecor(time, alpha = 1) {
-    this.starDecor.forEach((decor) => {
-      const wave = 0.5 + 0.5 * Math.sin(time * 2.1 + decor.phase);
-      decor.material.opacity = (0.32 + wave * 0.58) * alpha;
-      decor.material.size = decor.baseSize * (0.86 + wave * 0.28);
-    });
-  }
-
-  updateOrbitStars(time) {
-    this.orbitPivots.forEach((orbit) => {
-      orbit.pivot.rotation.y = orbit.phase + time * orbit.speed;
-      orbit.pivot.rotation.z = Math.sin(time * 0.35 + orbit.phase) * 0.12;
-      orbit.pivot.position.y = orbit.baseY + Math.sin(time * 0.55 + orbit.phase) * 0.14;
-    });
-  }
-
-  build() {
-    const w = this.bodyWidth;
-    const h = this.bodyHeight;
-    const d = this.bodyDepth;
-
-    // 圆角盒体，红色缎面配合金色高光，不再是扁平的 DOM 色块。
-    const body = new THREE.Mesh(
-      new RoundedBoxGeometry(w, h, d, 4, 0.12),
-      this.redMaterial
-    );
-    body.position.y = h / 2;
-    this.addMesh(body);
-
-    // 盒内深色开口与柔软的奶油色里布，开盖后能看到盒中的衬里和暖光。
-    const cavity = new THREE.Mesh(
-      new RoundedBoxGeometry(w * 0.78, 0.07, d * 0.72, 2, 0.02),
-      this.interiorMaterial
-    );
-    cavity.position.y = h + 0.035;
-    this.addMesh(cavity);
-
-    const innerBed = new THREE.Mesh(
-      new RoundedBoxGeometry(w * 0.68, 0.035, d * 0.62, 2, 0.014),
-      this.creamMaterial
-    );
-    innerBed.position.set(0, h + 0.078, 0);
-    this.addMesh(innerBed);
-
-    // 细缎带：宽度和厚度都刻意收窄，只在红色盒面上留一条轻盈的奶油色十字。
-    const bandY = h * 0.58;
-    const frontZ = d / 2 + 0.018;
-    const backZ = -d / 2 - 0.018;
-    const sideX = w / 2 + 0.018;
-    this.addStrip(0.13, h - 0.02, 0.026, 0, h / 2, frontZ);
-    this.addStrip(0.13, h - 0.02, 0.026, 0, h / 2, backZ);
-    this.addStrip(w + 0.03, 0.1, 0.026, 0, bandY, frontZ);
-    this.addStrip(w + 0.03, 0.1, 0.026, 0, bandY, backZ);
-    this.addStrip(0.026, h - 0.02, 0.13, sideX, h / 2, 0);
-    this.addStrip(0.026, h - 0.02, 0.13, -sideX, h / 2, 0);
-    this.addStrip(0.026, 0.1, d + 0.03, sideX, bandY, 0);
-    this.addStrip(0.026, 0.1, d + 0.03, -sideX, bandY, 0);
-
-    // 盒盖以后侧为轴，点击后抬起。
-    this.lidPivot = new THREE.Group();
-    this.lidPivot.position.set(0, h, -d / 2);
-    this.group.add(this.lidPivot);
-    const lid = new THREE.Mesh(
-      new RoundedBoxGeometry(w + 0.16, 0.3, d + 0.16, 4, 0.09),
-      this.redMaterial
-    );
-    lid.position.set(0, 0.15, d / 2);
-    this.addMesh(lid, this.lidPivot);
-
-    // 盒盖内侧的奶油色里布：开盖后才露出来，让盒子内部不只是一块黑面。
-    const lidLining = new THREE.Mesh(
-      new RoundedBoxGeometry(w * 0.8, 0.035, d * 0.8, 2, 0.012),
-      this.creamMaterial
-    );
-    lidLining.position.set(0, -0.015, d / 2);
-    this.addMesh(lidLining, this.lidPivot);
-
-    // 盒盖上的缎带与盒身对齐，同样保持细窄。
-    const lidSideX = (w + 0.16) / 2;
-    this.addStrip(w + 0.14, 0.29, 0.026, 0, 0.15, d + 0.08, this.lidPivot);
-    this.addStrip(w + 0.14, 0.29, 0.026, 0, 0.15, -0.08, this.lidPivot);
-    this.addStrip(0.026, 0.29, d + 0.14, lidSideX, 0.15, d / 2, this.lidPivot);
-    this.addStrip(0.026, 0.29, d + 0.14, -lidSideX, 0.15, d / 2, this.lidPivot);
-    this.addStrip(0.13, 0.022, d + 0.18, 0, 0.305, d / 2, this.lidPivot);
-
-    // 缎带蝴蝶结：用带孔、带倒角的挤出缎带环，代替单薄的圆环。
-    const makeLoopGeometry = (mirror) => {
-      const m = mirror ? -1 : 1;
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0.02);
-      shape.bezierCurveTo(m * 0.1, 0.26, m * 0.36, 0.4, m * 0.54, 0.26);
-      shape.bezierCurveTo(m * 0.7, 0.12, m * 0.66, -0.16, m * 0.44, -0.24);
-      shape.bezierCurveTo(m * 0.24, -0.31, m * 0.06, -0.18, 0, 0.02);
-      shape.closePath();
-
-      const hole = new THREE.Path();
-      hole.absellipse(m * 0.34, 0.015, 0.148, 0.088, 0, TAU, m < 0);
-      shape.holes.push(hole);
-
-      return new THREE.ExtrudeGeometry(shape, {
-        depth: 0.062,
-        bevelEnabled: true,
-        bevelThickness: 0.02,
-        bevelSize: 0.02,
-        bevelSegments: 3,
-        curveSegments: 20,
-        steps: 1,
-      });
-    };
-
-    // 蝴蝶结整体抬高到盒盖上方，缎带环正面朝前，两片形状保持对称。
-    const leftLoopGeometry = makeLoopGeometry(true);
-    const rightLoopGeometry = makeLoopGeometry(false);
-
-    // 深一档的衬底比浅色缎带略大，在孔沿和外缘露出一圈细腻的阴影，
-    // 远看不会只是一块平整的奶油色塑料片。
-    const leftUnder = new THREE.Mesh(leftLoopGeometry, this.bowShadeMaterial);
-    leftUnder.position.set(-0.025, 0.49, d / 2 - 0.05);
-    leftUnder.scale.set(1.075, 0.68, 1);
-    leftUnder.rotation.set(-0.28, 0, -0.12);
-    this.addMesh(leftUnder, this.lidPivot);
-
-    const rightUnder = new THREE.Mesh(rightLoopGeometry, this.bowShadeMaterial);
-    rightUnder.position.set(0.025, 0.49, d / 2 - 0.05);
-    rightUnder.scale.set(1.075, 0.68, 1);
-    rightUnder.rotation.set(-0.28, 0, 0.12);
-    this.addMesh(rightUnder, this.lidPivot);
-
-    const leftLoop = new THREE.Mesh(leftLoopGeometry, this.bowMaterial);
-    leftLoop.position.set(-0.025, 0.5, d / 2 - 0.02);
-    leftLoop.scale.set(1.06, 0.66, 1);
-    leftLoop.rotation.set(-0.28, 0, -0.12);
-    this.addMesh(leftLoop, this.lidPivot);
-
-    const rightLoop = new THREE.Mesh(rightLoopGeometry, this.bowMaterial);
-    rightLoop.position.set(0.025, 0.5, d / 2 - 0.02);
-    rightLoop.scale.set(1.06, 0.66, 1);
-    rightLoop.rotation.set(-0.28, 0, 0.12);
-    this.addMesh(rightLoop, this.lidPivot);
-
-    // 中心结：完整的奶油色结心露出在两侧缎带环前方，再用一条细束带收腰。
-    const knot = new THREE.Mesh(
-      new RoundedBoxGeometry(0.24, 0.19, 0.17, 3, 0.055),
-      this.bowMaterial
-    );
-    knot.position.set(0, 0.535, d / 2 + 0.13);
-    knot.rotation.z = 0.18;
-    this.addMesh(knot, this.lidPivot);
-
-    const knotBand = new THREE.Mesh(
-      new RoundedBoxGeometry(0.24, 0.045, 0.07, 2, 0.016),
-      this.bowShadeMaterial
-    );
-    knotBand.position.set(0, 0.535, d / 2 + 0.22);
-    knotBand.rotation.z = 0.18;
-    this.addMesh(knotBand, this.lidPivot);
-
-    // 两条燕尾缎带从盖沿垂下，底端剪出 V 形缺口；左右形状互为镜像。
-    const makeTailGeometry = (mirror) => {
-      const m = mirror ? -1 : 1;
-      const shape = new THREE.Shape();
-      shape.moveTo(m * -0.07, 0.22);
-      shape.lineTo(m * 0.11, 0.22);
-      shape.bezierCurveTo(m * 0.17, 0.04, m * 0.16, -0.08, m * 0.21, -0.24);
-      shape.lineTo(m * 0.075, -0.15);
-      shape.lineTo(m * 0.02, -0.28);
-      shape.lineTo(m * -0.055, -0.16);
-      shape.lineTo(m * -0.13, -0.25);
-      shape.bezierCurveTo(m * -0.085, -0.08, m * -0.085, 0.06, m * -0.07, 0.22);
-      shape.closePath();
-      return new THREE.ExtrudeGeometry(shape, {
-        depth: 0.045,
-        bevelEnabled: true,
-        bevelThickness: 0.011,
-        bevelSize: 0.011,
-        bevelSegments: 2,
-        curveSegments: 12,
-      });
-    };
-
-    const leftTail = new THREE.Mesh(makeTailGeometry(true), this.bowShadeMaterial);
-    leftTail.position.set(-0.27, 0.12, d + 0.115);
-    leftTail.scale.setScalar(0.82);
-    leftTail.rotation.set(-0.05, 0.04, 0.16);
-    this.addMesh(leftTail, this.lidPivot);
-
-    const rightTail = new THREE.Mesh(makeTailGeometry(false), this.bowShadeMaterial);
-    rightTail.position.set(0.27, 0.12, d + 0.115);
-    rightTail.scale.setScalar(0.82);
-    rightTail.rotation.set(-0.05, -0.04, -0.16);
-    this.addMesh(rightTail, this.lidPivot);
-
-    // 正面的发光星星徽记：不再使用金色装饰带，改为一颗会呼吸的暖白星。
-    const emblemShape = new THREE.Shape();
-    for (let i = 0; i < 10; i += 1) {
-      const angle = -Math.PI / 2 + (i * Math.PI) / 5;
-      const radius = i % 2 === 0 ? 0.16 : 0.066;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-      if (i === 0) emblemShape.moveTo(x, y);
-      else emblemShape.lineTo(x, y);
-    }
-    emblemShape.closePath();
-    const emblemGeometry = new THREE.ExtrudeGeometry(emblemShape, {
-      depth: 0.035,
-      bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.012,
-      bevelSegments: 2,
-    });
-    emblemGeometry.center();
-    const emblem = new THREE.Mesh(emblemGeometry, this.starLightMaterial);
-    emblem.position.set(0, bandY, d / 2 + 0.065);
-    emblem.scale.setScalar(1.15);
-    this.addMesh(emblem);
-
-    this.emblemGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.starTexture,
-      color: 0xffd28a,
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    }));
-    this.emblemGlow.position.set(0, bandY, d / 2 + 0.14);
-    this.emblemGlow.scale.set(0.9, 0.9, 1);
-    this.group.add(this.emblemGlow);
-
-    // 发光星星粒子：贴在盒面、盒盖和正面徽记周围，替代黄色装饰带。
-    const random = seededRandom(20261226);
-    const starColors = [0xffe6a8, 0xfff7df, 0xffc0d8, 0xb9ecff];
-    const pickStarColor = () => starColors[Math.floor(random() * starColors.length)];
-
-    const frontStars = [];
-    for (let i = 0; i < 24; i += 1) {
-      frontStars.push([
-        (random() - 0.5) * w * 0.82,
-        0.22 + random() * (h - 0.38),
-        d / 2 + 0.055,
-        pickStarColor(),
-      ]);
-    }
-    for (let i = 0; i < 14; i += 1) {
-      const side = random() < 0.5 ? -1 : 1;
-      frontStars.push([
-        side * (w / 2 + 0.055),
-        0.24 + random() * (h - 0.45),
-        (random() - 0.5) * d * 0.78,
-        pickStarColor(),
-      ]);
-    }
-
-    const lidStars = [];
-    for (let i = 0; i < 14; i += 1) {
-      lidStars.push([
-        (random() - 0.5) * w * 0.8,
-        0.32,
-        d / 2 + (random() - 0.5) * d * 0.76,
-        pickStarColor(),
-      ]);
-    }
-    for (let i = 0; i < 8; i += 1) {
-      lidStars.push([
-        (random() - 0.5) * w * 0.78,
-        0.06 + random() * 0.22,
-        d + 0.115,
-        pickStarColor(),
-      ]);
-    }
-
-    // 几颗稍大的“主角星”围在正面徽记周围，避免小粒子远看只剩噪点。
-    const heroStars = [
-      [-w * 0.32, h * 0.72, d / 2 + 0.06, 0xffe6a8],
-      [w * 0.32, h * 0.72, d / 2 + 0.06, 0xfff7df],
-      [-w * 0.28, h * 0.28, d / 2 + 0.06, 0xffc0d8],
-      [w * 0.28, h * 0.28, d / 2 + 0.06, 0xb9ecff],
-      [0, h * 0.96, d / 2 + 0.06, 0xffe6a8],
-      [0, h * 0.16, d / 2 + 0.06, 0xfff7df],
-    ];
-
-    this.addStarDecor(this.group, frontStars, 0.3, 0.16);
-    this.addStarDecor(this.lidPivot, lidStars, 2.6, 0.15);
-    this.addStarDecor(this.group, heroStars, 0.8, 0.23);
-
-    // 两层反向环绕礼盒的星尘：近处一层稍快，远处一层更稀疏，
-    // 让粒子像在盒子周围流动，而不是贴在表面不动。
-    const addOrbitRing = (count, radiusMin, radiusMax, size, phase, speed) => {
-      const pivot = new THREE.Group();
-      const baseY = h * 0.55;
-      pivot.position.y = baseY;
-      this.group.add(pivot);
-
-      const items = [];
-      for (let i = 0; i < count; i += 1) {
-        const angle = random() * TAU;
-        const radius = radiusMin + random() * (radiusMax - radiusMin);
-        items.push([
-          Math.cos(angle) * radius,
-          (random() - 0.5) * 1.9,
-          Math.sin(angle) * radius,
-          pickStarColor(),
-        ]);
-      }
-      this.addStarDecor(pivot, items, phase, size);
-      this.orbitPivots.push({ pivot, baseY, phase, speed });
-    };
-
-    addOrbitRing(22, 1.45, 2.15, 0.18, 0.4, 0.55);
-    addOrbitRing(14, 1.7, 2.6, 0.14, 2.0, -0.38);
-
-    // 盒内灯光与可见的暖色辉光。
-    this.innerLight = new THREE.PointLight(0xffb45e, 0, 7, 2);
-    this.innerLight.position.set(0, h * 0.85, 0.2);
-    this.group.add(this.innerLight);
-    this.openGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: createStarFlareTexture(),
-      color: 0xffd27b,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    }));
-    this.openGlow.position.set(0, h + 0.36, 0);
-    this.openGlow.scale.set(2.2, 2.2, 1);
-    this.group.add(this.openGlow);
-
-    // 地面光晕和礼物周围的空气感。
-    const floorGlow = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.2, 3.8),
-      new THREE.MeshBasicMaterial({
-        map: createGlowTexture(),
-        color: 0xffa65b,
-        transparent: true,
-        opacity: 0.16,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-      })
-    );
-    floorGlow.rotation.x = -Math.PI / 2;
-    floorGlow.position.y = 0.02;
-    this.group.add(floorGlow);
-    this.floorGlowMaterial = floorGlow.material;
-  }
-
-  setViewport(mobile) {
-    this.mobile = mobile;
-    // 移动端把礼盒压得更小，让树和星空重新成为画面主体；桌面端保持克制体量。
-    this.baseScale = mobile ? 0.66 : 0.88;
-    this.group.scale.setScalar(this.baseScale);
-    this.group.position.z = mobile ? 5.3 : 5.0;
-  }
-
-  /** 礼盒主体消失后，仍让闪光粒子多停留一会儿，避免亮光被一起掐断。 */
-  setModelVisible(visible) {
-    this.group.children.forEach((child) => {
-      if (child === this.sparkles?.points) return;
-      child.visible = visible;
-    });
-  }
-
-  open() {
-    if (this.opened) return;
-    this.opened = true;
-    this.openElapsed = 0;
-    this.burstDone = false;
-  }
-
-  reset() {
-    this.opened = false;
-    this.openElapsed = 0;
-    this.burstDone = false;
-    this.fadeApplied = false;
-    this.modelHidden = false;
-    this.lidPivot.rotation.x = 0;
-    this.lidPivot.position.set(0, this.bodyHeight, -this.bodyDepth / 2);
-    this.openGlow.material.opacity = 0;
-    this.innerLight.intensity = 0;
-    this.emblemGlow.material.opacity = 0.5;
-    this.emblemGlow.material.rotation = 0;
-    this.sparkles.reset();
-
-    // 淡出时临时改成透明材质，重新开始时必须恢复，否则第二次礼盒会保持半透明。
-    this.giftMaterials.forEach((material) => {
-      material.opacity = 1;
-      material.transparent = false;
-      material.depthWrite = true;
-      material.needsUpdate = true;
-    });
-    this.floorGlowMaterial.opacity = 0.16;
-    this.setModelVisible(true);
-
-    this.group.scale.setScalar(this.baseScale);
-    this.group.position.y = this.baseY;
-    this.group.rotation.y = this.baseRotation;
-    this.group.visible = true;
-  }
-
-  update(dt, time) {
-    if (!this.opened) {
-      this.group.position.y = this.baseY + Math.sin(time * 0.9) * 0.018;
-      this.group.rotation.y = this.baseRotation + Math.sin(time * 0.45) * 0.018;
-      this.updateOrbitStars(time);
-      this.updateStarDecor(time, 1);
-      this.emblemGlow.material.opacity = 0.38 + Math.sin(time * 2.2) * 0.1;
-      this.emblemGlow.material.rotation = time * 0.12;
-      return;
-    }
-
-    this.openElapsed += dt;
-    const t = clamp(this.openElapsed / 1.15, 0, 1);
-    const eased = t * t * (3 - 2 * t);
-    this.lidPivot.rotation.x = -1.25 * eased;
-    this.lidPivot.position.y = this.bodyHeight + Math.sin(t * Math.PI) * 0.08;
-
-    // 盒盖完全抬起（1.15 秒）后，星形灯才出场；礼盒在同一刻开始淡出，
-    // 让“星灯出现”和“礼盒消失”在视觉上保持同步，不会并排停留。
-    const fade = smoothstep(1.16, 1.55, this.openElapsed);
-    const fadeAlpha = 1 - fade;
-    if (fade > 0 && !this.fadeApplied) {
-      this.fadeApplied = true;
-      this.giftMaterials.forEach((material) => {
-        material.transparent = true;
-        material.depthWrite = false;
-        material.needsUpdate = true;
-      });
-    }
-    if (this.fadeApplied) {
-      this.giftMaterials.forEach((material) => {
-        material.opacity = fadeAlpha;
-      });
-      this.floorGlowMaterial.opacity = 0.16 * fadeAlpha;
-    }
-    this.updateOrbitStars(time);
-    this.updateStarDecor(time, fadeAlpha);
-    this.emblemGlow.material.opacity = (0.38 + Math.sin(time * 2.2) * 0.1) * fadeAlpha;
-    this.emblemGlow.material.rotation = time * 0.12;
-
-    const lit = smoothstep(0.03, 0.3, t);
-    this.openGlow.material.opacity = 0.72 * lit * fadeAlpha;
-    this.innerLight.intensity = 3.2 * lit * fadeAlpha;
-    this.group.position.y = this.baseY + Math.sin(time * 0.9) * 0.012 + fade * 0.18;
-    this.group.scale.setScalar(this.baseScale * (1 - fade * 0.12));
-
-    if (!this.burstDone && this.openElapsed > 0.35) {
-      this.sparkles.burst(this.bodyHeight + 0.15);
-      this.burstDone = true;
-    }
-    this.sparkles.update(dt);
-
-    // 礼盒主体已经看不见时只隐藏模型，保留闪光粒子在星灯周围继续飘散。
-    if (fade >= 1 && !this.modelHidden) {
-      this.modelHidden = true;
-      this.setModelVisible(false);
-    }
-  }
-
-  intersect(raycaster) {
-    return raycaster.intersectObjects(this.pickMeshes, false).length > 0;
-  }
-}
-
-/* =========================================================================
- * 7. 礼盒星光化成的星形灯
+ * 6. 用户心愿化成的星形灯
  * ========================================================================= */
 
 class WishOrb {
@@ -3224,7 +2477,7 @@ class WishOrb {
     this.group.visible = false;
     scene.add(this.group);
 
-    // 上升中的礼盒星光不再是一颗大红球，而是和树顶同款的五角星灯。
+    // 上升中的心愿不再是一颗大红球，而是和树顶同款的五角星灯。
     // 体积只有旧光球的大约四分之一，沿路留下金色星尘。
     const starShape = new THREE.Shape();
     const outerRadius = 0.52;
@@ -3935,7 +3188,7 @@ class FireworkField {
 class ChristmasApp {
   constructor() {
     this.phase = 'wish';
-    this.isStarting = false;
+    this.isSubmitting = false;
     this.runToken = 0;
     this.timers = new Set();
     this.toastTimer = 0;
@@ -3948,6 +3201,8 @@ class ChristmasApp {
     this.fpsSmoothed = 60;
     this.perfElapsed = 0;
     this.lastFrameTime = 0;
+    this.isComposing = false;
+    this.lastLimitToast = 0;
     this.audio = new BellAudio();
     this.bgm = new BgmPlayer('./assets/bgm.mp3?v=20261211-1');
     this.cameraMode = null;
@@ -3965,7 +3220,6 @@ class ChristmasApp {
     this.initUI();
     this.initLoading();
     this.onResize();
-    document.body.classList.add('scene-3d');
     this.clock = new THREE.Clock();
     this.animate = this.animate.bind(this);
     window.__xmasReady = true;
@@ -4067,8 +3321,6 @@ class ChristmasApp {
     this.tree = new ChristmasTree(this.scene, QUALITY);
     // 与树底绿色粒子同平面的稀疏雪地粒子。
     this.snowGround = new SnowGroundParticles(this.scene, this.tree, QUALITY);
-    // 开场 3D 礼盒：盒盖、缎带、蝴蝶结和开盖闪光都由 Three.js 绘制。
-    this.giftBox = new GiftBox3D(this.scene, window.innerWidth < 760);
     // 环绕场景的远景烟花，树完成后才开始生成。
     this.fireworks = new FireworkField(this.scene, QUALITY, this.camera);
     this.blessings = new BlessingField(dom.blessingLayer, QUALITY.blessingSlots);
@@ -4090,34 +3342,37 @@ class ChristmasApp {
   }
 
   initUI() {
+    this.updateCharUI();
     this.updateCameraForViewport();
-    this.resetGiftBox();
 
-    dom.giftBox.addEventListener('click', () => this.openGiftBox());
-    dom.restartBtn.addEventListener('click', () => this.resetExperience());
-
-    // 3D 礼盒本身也可以直接点击/轻触；记录按下位置，避免拖动旋转视角时误触。
-    this.giftRaycaster = new THREE.Raycaster();
-    this.giftPointer = new THREE.Vector2();
-    let giftPointerStart = null;
-    dom.canvas.addEventListener('pointerdown', (event) => {
-      if (this.phase === 'wish') {
-        giftPointerStart = { x: event.clientX, y: event.clientY };
+    // 输入框实时计数与 30 字限制。
+    dom.wishInput.addEventListener('compositionstart', () => {
+      this.isComposing = true;
+    });
+    dom.wishInput.addEventListener('compositionend', () => {
+      this.isComposing = false;
+      this.handleInput();
+    });
+    dom.wishInput.addEventListener('input', () => {
+      if (this.isComposing) {
+        this.updateCountOnly();
+        return;
       }
+      this.handleInput();
     });
-    dom.canvas.addEventListener('pointerup', (event) => {
-      if (!giftPointerStart || this.phase !== 'wish' || !this.giftBox) return;
-      const distance = Math.hypot(event.clientX - giftPointerStart.x, event.clientY - giftPointerStart.y);
-      giftPointerStart = null;
-      if (distance > 8) return;
-      const rect = dom.canvas.getBoundingClientRect();
-      this.giftPointer.set(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      this.giftRaycaster.setFromCamera(this.giftPointer, this.camera);
-      if (this.giftBox.intersect(this.giftRaycaster)) this.openGiftBox();
+    dom.wishInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      if (this.phase !== 'wish') return;
+      this.submitWish();
     });
+
+    dom.wishForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.submitWish();
+    });
+
+    dom.restartBtn.addEventListener('click', () => this.resetExperience());
 
     // 浏览器要求首次用户交互后才能出声；铃声和背景音乐默认开启，第一次点击
     // 或按键时静默解锁音频，不显示额外的声音开关。
@@ -4136,7 +3391,7 @@ class ChristmasApp {
     });
 
     document.body.dataset.phase = this.phase;
-    this.setStage('打开礼盒，让整棵树为你亮起', false);
+    this.setStage('许下一个心愿，让整棵树为你亮起', false);
   }
 
   initLoading() {
@@ -4147,40 +3402,86 @@ class ChristmasApp {
     });
   }
 
-  resetGiftBox() {
-    if (!dom.giftBox) return;
-    dom.giftBox.disabled = false;
-    dom.giftBox.classList.remove('is-open');
+  getWishText() {
+    return limitChars(dom.wishInput.value.trim());
   }
 
-  openGiftBox() {
-    if (this.phase !== 'wish' || this.isStarting) return;
+  updateCountOnly() {
+    const count = splitGraphemes(dom.wishInput.value).length;
+    dom.charCount.textContent = `${count} / ${MAX_WISH_CHARS}`;
+    dom.charCount.classList.toggle('is-near-limit', count >= 25 && count < 30);
+    dom.charCount.classList.toggle('is-at-limit', count >= 30);
+    dom.wishSubmit.disabled = !dom.wishInput.value.trim() || this.phase !== 'wish';
+  }
 
-    // 礼盒点击本身也是用户手势，确保音频上下文已解锁。
+  handleInput() {
+    const original = dom.wishInput.value;
+    const limited = limitChars(original);
+    if (limited !== original) {
+      dom.wishInput.value = limited;
+      const now = performance.now();
+      if (now - this.lastLimitToast > 1800) {
+        this.showToast('最多 30 个字符，留下最想说的那句');
+        this.lastLimitToast = now;
+      }
+    }
+
+    // 自动扩展 textarea，最多 2~3 行。
+    dom.wishInput.style.height = 'auto';
+    dom.wishInput.style.height = `${Math.min(dom.wishInput.scrollHeight, 98)}px`;
+
+    this.updateCountOnly();
+    dom.inputHint.textContent = '最多 30 个字符';
+    dom.inputHint.classList.remove('is-warning');
+  }
+
+  updateCharUI() {
+    dom.wishInput.value = '';
+    dom.wishInput.style.height = 'auto';
+    dom.wishInput.style.height = `${Math.min(dom.wishInput.scrollHeight, 98)}px`;
+    dom.charCount.textContent = `0 / ${MAX_WISH_CHARS}`;
+    dom.charCount.classList.remove('is-near-limit', 'is-at-limit');
+    dom.wishSubmit.disabled = true;
+    dom.wishInput.disabled = false;
+    dom.inputHint.textContent = '最多 30 个字符';
+    dom.inputHint.classList.remove('is-warning');
+  }
+
+  submitWish() {
+    if (this.phase !== 'wish' || this.isSubmitting) return;
+
+    if (!this.getWishText()) {
+      this.showToast('先写下一句祝福，再点亮它');
+      dom.inputHint.textContent = '空的心愿无法点亮';
+      dom.inputHint.classList.add('is-warning');
+      dom.wishInput.focus();
+      return;
+    }
+
+    // 铃声默认开启；提交本身也是用户手势，再确保一次音频上下文已解锁。
     this.audio.enable().catch(() => {});
 
-    // 在第一时间切换状态并禁用按钮，避免连续点击重复触发。
-    this.isStarting = true;
+    // 在第一时间切换状态并禁用控件，避免连续回车/点击重复触发。
+    this.isSubmitting = true;
     this.phase = 'ascending';
     document.body.dataset.phase = this.phase;
-    document.body.classList.add('gift-opening');
     this.completionScheduled = false;
     this.treeReveal = 0;
     this.tree.setReveal(0);
 
-    dom.giftBox.disabled = true;
-    dom.giftBox.classList.add('is-open');
-    this.giftBox?.open();
-    this.setStage('礼盒打开了，星光正从盒中升起', true);
+    dom.wishSubmit.disabled = true;
+    dom.wishInput.disabled = true;
+    dom.wishInput.blur();
+    dom.wishDock.classList.add('is-leaving');
+    dom.inputHint.textContent = '心愿正在化作星光…';
+    this.setStage('心愿正在星光中凝聚', true);
     this.audio.play('wish');
 
-    // 盒盖完全抬起需要 1.15 秒；等它真正开到位后星灯才出现，
-    // 同一刻礼盒在 GiftBox3D 里淡出，避免开盖过程中就提前冒出第二盏灯。
-    this.schedule(520, () => dom.wishDock.classList.add('is-leaving'));
-    this.schedule(1200, () => this.beginOrb());
-    this.schedule(1650, () => {
+    this.schedule(760, () => this.beginOrb());
+    this.schedule(1000, () => {
       dom.wishDock.classList.add('is-hidden');
-      document.body.classList.remove('gift-opening');
+      // 送出后立刻清空输入内容，页面不再保留任何用户文字。
+      dom.wishInput.value = '';
     });
   }
 
@@ -4190,7 +3491,7 @@ class ChristmasApp {
     this.orb.start();
     // 祝福不等到树完全生成才出现，而是从星灯上升开始就慢慢浮现。
     this.blessings.start();
-    this.setStage('礼盒中的星光沿螺旋轨迹上升，圣诞树正在点亮', true);
+    this.setStage('心愿化作一颗星，正沿螺旋轨迹上升', true);
   }
 
   schedule(delay, callback) {
@@ -4233,7 +3534,7 @@ class ChristmasApp {
     // 圣诞树完全生成后，环绕夜空的远景烟花开始持续绽放。
     this.fireworks.start();
     this.audio.play('complete');
-    this.setStage('星光抵达树梢，融进最亮的那颗星', true);
+    this.setStage('心愿抵达树梢，融进最亮的那颗星', true);
     this.orb?.beginMerge();
 
     // 树完成后稍作停留，直接进入持续祝福与重新开始入口。
@@ -4257,7 +3558,7 @@ class ChristmasApp {
 
     this.phase = 'wish';
     document.body.dataset.phase = this.phase;
-    this.isStarting = false;
+    this.isSubmitting = false;
     this.treeReveal = 0;
     this.lastCaptionPercent = -1;
     this.completionScheduled = false;
@@ -4270,19 +3571,17 @@ class ChristmasApp {
     this.snowGround.setReveal(0);
     this.blessings.stopAndClear();
     this.fireworks.stopAndClear();
-    this.giftBox?.reset();
 
     dom.wishDock.classList.remove('is-leaving', 'is-hidden');
-    document.body.classList.remove('gift-opening');
     dom.finishedActions.hidden = true;
     dom.stageCaption.style.opacity = '';
-    this.resetGiftBox();
-    this.setStage('打开礼盒，让整棵树为你亮起', false);
+    this.setStage('许下一个心愿，让整棵树为你亮起', false);
+    this.updateCharUI();
     this.resetCamera();
     this.audio.play('click');
 
     if (!isCoarsePointer) {
-      window.setTimeout(() => dom.giftBox.focus(), 120);
+      window.setTimeout(() => dom.wishInput.focus(), 120);
     }
   }
 
@@ -4322,7 +3621,6 @@ class ChristmasApp {
     const height = window.innerHeight;
     this.camera.aspect = width / height;
     this.updateCameraForViewport();
-    this.giftBox?.setViewport(width < 760);
 
     this.renderer.setPixelRatio(this.activeDPR);
     this.renderer.setSize(width, height);
@@ -4405,7 +3703,6 @@ class ChristmasApp {
       mist.material.opacity = mist.userData.baseOpacity * (0.72 + 0.28 * Math.sin(time * 0.11 + index * 1.2));
     });
     this.tree.update(dt, time);
-    this.giftBox?.update(dt, time);
 
     if (this.phase === 'ascending') {
       this.orb?.update(dt, time);
@@ -4454,7 +3751,7 @@ try {
 } catch (error) {
   // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
   console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
-  import('./fallback2d.js?v=20261211-2')
+  import('./fallback2d.js?v=20261211-3')
     .then(({ startFallback }) => {
       if (!startFallback()) showInitFailure(error);
     })
