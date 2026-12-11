@@ -612,21 +612,23 @@ function spawnMeteor() {
   if (!state.meteorsRunning) return;
   const width = state.width;
   const height = state.height;
-  // 从画面上沿之外进入，穿过整片夜空，连同尾巴一起落到下沿之外。
-  const startX = randomBetween(0.18, 0.82) * width;
-  const startY = -0.1 * height;
+  // 统一的 45° 斜向：所有流星都从左上方向右下方划过。
+  const startMargin = 0.12 * height;
+  const endMargin = 0.5 * height;
   const duration = randomBetween(2.6, 4.0);
-  const verticalSpeed = (height * 1.42 - startY) / duration;
-  // 只带一点朝画面中心方向的横向偏移，保证流星从顶部划到底部。
-  const slant = randomBetween(0.05, 0.18);
-  const towardCenter = startX < width * 0.5 ? 1 : -1;
-  const vx = Math.tan(slant) * verticalSpeed * towardCenter;
-  const life = duration * 1.1;
+  const verticalSpeed = (height + startMargin + endMargin) / duration;
+  // 让 45° 斜线在屏幕上尽量完整地穿过：顶部偏左进入，底部偏右离开。
+  const topCrossX = (width - height) / 2;
+  const startX = topCrossX - startMargin;
+  const startY = -startMargin;
+  const vx = verticalSpeed;
+  const vy = verticalSpeed;
+  const life = duration * 1.15;
   state.meteors.push({
     x: startX,
     y: startY,
     vx,
-    vy: verticalSpeed,
+    vy,
     life,
     maxLife: life,
     size: randomBetween(1.7, 2.7),

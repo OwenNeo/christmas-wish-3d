@@ -3415,15 +3415,14 @@ class MeteorField {
   }
 
   /**
-   * 以相机当前视野为基准生成一条从顶部到下方的轨迹。
+   * 以相机当前视野为基准生成一条 45° 斜向、从顶部贯穿到底部的轨迹。
    * 起点在画面上沿之外，终点连同尾巴一起落到画面下沿之外；
-   * 起点和终点都不可见，所以流星只会平滑地划入和划出视野。
+   * 起点和终点都不可见，所以流星只会平滑地斜着划入和划出视野。
    */
   spawnMeteor(time) {
     const camera = this.camera;
     const depth = randomBetween(55, 88);
     let halfHeight = 30;
-    let halfWidth = 24;
     let startAbove = 36;
     if (camera) {
       camera.updateMatrixWorld();
@@ -3432,7 +3431,6 @@ class MeteorField {
       this.viewUp.set(0, 1, 0).applyQuaternion(this.viewQuaternion);
       this.viewForward.set(0, 0, -1).applyQuaternion(this.viewQuaternion);
       halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * depth;
-      halfWidth = halfHeight * Math.max(0.6, camera.aspect);
       startAbove = halfHeight * randomBetween(1.06, 1.28);
       this.viewCenter
         .copy(camera.position)
@@ -3442,13 +3440,17 @@ class MeteorField {
       this.viewCenter.set(0, 40, -depth);
     }
 
-    // 主要向下，只带一点横向偏移；偏移量根据屏幕宽度限制，保证不会从侧边提前离开。
-    const spanEstimate = startAbove + halfHeight * 1.08 + 28;
-    const maxSlant = clamp((halfWidth * 0.6) / spanEstimate, 0.03, 0.22);
-    const slant = randomBetween(-maxSlant, maxSlant);
-    const cosSlant = 1 / Math.sqrt(1 + slant * slant);
+    // 统一的 45° 斜向：所有流星都从左上方向右下方划过。
+    const slant = 1;
+    const cosSlant = Math.SQRT1_2;
     if (camera) {
-      this.viewCenter.addScaledVector(this.viewRight, randomBetween(-0.22, 0.22) * halfWidth);
+      // 让这条 45° 斜线从画面顶部穿入、底部穿出；起点略高于画面上沿，
+      // 横向位置随斜向反向偏移，使可见部分恰好落在屏幕中部。
+      const xJitter = randomBetween(-0.25, 0.25) * halfHeight;
+      this.viewCenter.addScaledVector(
+        this.viewRight,
+        xJitter - slant * startAbove
+      );
     }
     const direction = new THREE.Vector3();
     if (camera) {
@@ -4073,7 +4075,7 @@ try {
 } catch (error) {
   // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
   console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
-  import('./fallback2d.js?v=20261211-7')
+  import('./fallback2d.js?v=20261211-9')
     .then(({ startFallback }) => {
       if (!startFallback()) showInitFailure(error);
     })
