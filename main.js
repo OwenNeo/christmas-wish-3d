@@ -3223,7 +3223,8 @@ class FireworkField {
  * 环绕整个场景的远景流星。
  * 每颗流星由一颗明亮的流星头和数十颗尾迹粒子组成；位置推进全部在 GPU 中完成，
  * CPU 只在生成时写入一批属性，所以多颗流星同时划过也不会带来明显的逐帧开销。
- * 生成方位与远景烟花一致，会优先落在当前视野内，同时补充其他方向的流星。
+ * 轨迹以当前相机视野为基准：从画面顶部之上进入，一路划过整片夜空，
+ * 直到尾巴也沉到画面底部以下才结束，避免在视野中间突然出现或消失。
  */
 class MeteorField {
   constructor(scene, quality, camera) {
@@ -3234,7 +3235,12 @@ class MeteorField {
     this.capacity = this.capacityMeteors * this.stride;
     this.intervalScale = quality.lowPower ? 1.5 : 1;
     this.camera = camera || null;
-    this.viewDirection = new THREE.Vector3();
+    // 生成轨迹时复用的相机坐标轴，避免每次生成流星都临时创建向量。
+    this.viewQuaternion = new THREE.Quaternion();
+    this.viewRight = new THREE.Vector3();
+    this.viewUp = new THREE.Vector3();
+    this.viewForward = new THREE.Vector3();
+    this.viewCenter = new THREE.Vector3();
     this.running = false;
     this.countdown = 0;
     this.cursor = 0;
@@ -3312,21 +3318,24 @@ class MeteorField {
           transformed += aJitter * (0.3 + aTail * 1.5);
           transformed.y -= aTail * aTail * 1.5;
 
-          // 出现时快速淡入，结束前整体变淡，避免流星突然出现或消失。
-          float fadeIn = smoothstep(0.0, 0.26, age);
+          // 在画面外完成淡入；整段飞行保持亮度，直到尾巴也从底部离开才淡出，
+          // 这样流星不会在视野中间突然出现或提前消失。
+          float fadeIn = smoothstep(0.0, 0.22, age);
+          float fadeOut = 1.0 - smoothstep(0.93, 1.0, k);
           float flicker = 0.62 + 0.38 * sin(aSeed * 31.0 + t * 19.0 + aTail * 9.0);
           vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
           // 跑到相机身后的流星直接收缩，避免负深度被投影到屏幕边缘。
           float frontFacing = step(mvPosition.z, -0.5);
           float headBoost = 1.0 - smoothstep(0.0, 0.12, aTail);
           gl_PointSize = aSize * uPixelRatio * (240.0 / max(8.0, -mvPosition.z))
-            * alive * fadeIn * frontFacing * (0.75 + 0.25 * flicker) * (1.0 + headBoost * 0.45);
+            * alive * fadeIn * fadeOut * frontFacing * (0.75 + 0.25 * flicker)
+            * (1.0 + headBoost * 0.45);
           gl_Position = projectionMatrix * mvPosition;
 
           vColor = aColor;
           vTail = aTail;
-          vAlpha = alive * fadeIn * frontFacing * pow(1.0 - k, 1.35)
-            * mix(0.5, 1.0, pow(1.0 - aTail, 1.4)) * flicker;
+          vAlpha = alive * fadeIn * fadeOut * frontFacing
+            * mix(0.56, 1.0, pow(1.0 - aTail, 1.4)) * flicker;
         }
       `,
       fragmentShader: `
@@ -3347,8 +3356,8 @@ class MeteorField {
           float verticalRay = smoothstep(0.06, 0.0, rayDistance.x)
             * smoothstep(0.5, 0.04, rayDistance.y);
           float crossRay = max(horizontalRay, verticalRay);
-          float shape = halo + crossRay * 1.25 * head;
-          vec3 color = vColor * (0.92 + halo * 0.55);
+          float shape = halo + crossRay * 1.5 * head;
+          vec3 color = vColor * (0.95 + halo * 0.6);
           gl_FragColor = vec4(color, clamp(vAlpha * shape, 0.0, 1.0));
         }
       `,
@@ -3362,8 +3371,8 @@ class MeteorField {
     this.points = new THREE.Points(geometry, material);
     this.points.frustumCulled = false;
     this.points.visible = false;
-    // 比烟花稍晚绘制，仍然处在树冠和前景之后。
-    this.points.renderOrder = -840;
+    // 在树冠与极光之后绘制，让从树前划过的流星依然清晰可见。
+    this.points.renderOrder = 9000;
     scene.add(this.points);
   }
 
@@ -3384,24 +3393,6 @@ class MeteorField {
     this.countdown = Math.max(this.countdown, 1.2);
   }
 
-  /** 以相机当前朝向为基准，让流星优先出现在视野内的夜空中。 */
-  getViewAzimuth() {
-    let azimuth = Math.PI;
-    let halfFov = 0.55;
-    if (this.camera) {
-      this.camera.getWorldDirection(this.viewDirection);
-      this.viewDirection.y = 0;
-      if (this.viewDirection.lengthSq() < 1e-6) {
-        this.viewDirection.set(0, 0, -1);
-      }
-      this.viewDirection.normalize();
-      azimuth = Math.atan2(this.viewDirection.x, this.viewDirection.z);
-      const halfVertical = THREE.MathUtils.degToRad(this.camera.fov) * 0.5;
-      halfFov = Math.atan(Math.tan(halfVertical) * Math.max(0.1, this.camera.aspect));
-    }
-    return { azimuth, halfFov };
-  }
-
   update(dt, time) {
     this.uniforms.uTime.value = time;
     if (!this.running) return;
@@ -3409,59 +3400,78 @@ class MeteorField {
     this.countdown -= dt;
     if (this.countdown > 0) return;
     this.spawnVolley(time);
-    const base = this.lowPower ? randomBetween(3.2, 5.0) : randomBetween(2.2, 3.8);
+    const base = this.lowPower ? randomBetween(3.6, 5.4) : randomBetween(2.6, 4.2);
     this.countdown = base * this.intervalScale;
   }
 
   spawnVolley(time) {
     if (!this.running) return;
-    const { azimuth: baseAzimuth, halfFov } = this.getViewAzimuth();
-    const portrait = window.innerWidth < 760
-      || window.innerWidth / Math.max(1, window.innerHeight) < 0.8;
-    // 第一颗落在当前视野内；再随机补一颗到其他方向，让转动视角时也有流星经过。
-    const spread = Math.max(0.2, halfFov * (portrait ? 0.5 : 0.66));
-    this.spawnMeteor(time, baseAzimuth + randomBetween(-spread, spread));
-
-    const extraChance = this.lowPower ? 0.35 : 0.6;
+    // 第一颗从当前视野上方划过；偶尔再补一颗错开位置的流星，形成前后层次。
+    this.spawnMeteor(time);
+    const extraChance = this.lowPower ? 0.25 : 0.45;
     if (Math.random() < extraChance) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      this.spawnMeteor(
-        time + randomBetween(0.18, 0.55),
-        baseAzimuth + side * randomBetween(0.75, 2.3)
-      );
+      this.spawnMeteor(time + randomBetween(0.45, 1.15));
     }
   }
 
-  spawnMeteor(time, azimuth) {
-    const radius = randomBetween(55, 95);
-    // 起点压得比烟花更低一些，默认视角下就能看到流星划过树梢上方的夜空。
-    const startY = randomBetween(15, 33);
-    // 沿天空的切线方向划过，并带一个向下的倾角；左右方向随机。
-    const tangentSign = Math.random() < 0.5 ? -1 : 1;
-    const direction = new THREE.Vector3(
-      -Math.sin(azimuth) * tangentSign,
-      -randomBetween(0.34, 0.72),
-      Math.cos(azimuth) * tangentSign
-    ).normalize();
+  /**
+   * 以相机当前视野为基准生成一条从顶部到下方的轨迹。
+   * 起点在画面上沿之外，终点连同尾巴一起落到画面下沿之外；
+   * 起点和终点都不可见，所以流星只会平滑地划入和划出视野。
+   */
+  spawnMeteor(time) {
+    const camera = this.camera;
+    const depth = randomBetween(55, 88);
+    let halfHeight = 30;
+    let halfWidth = 24;
+    let startAbove = 36;
+    if (camera) {
+      camera.updateMatrixWorld();
+      camera.getWorldQuaternion(this.viewQuaternion);
+      this.viewRight.set(1, 0, 0).applyQuaternion(this.viewQuaternion);
+      this.viewUp.set(0, 1, 0).applyQuaternion(this.viewQuaternion);
+      this.viewForward.set(0, 0, -1).applyQuaternion(this.viewQuaternion);
+      halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * depth;
+      halfWidth = halfHeight * Math.max(0.6, camera.aspect);
+      startAbove = halfHeight * randomBetween(1.06, 1.28);
+      this.viewCenter
+        .copy(camera.position)
+        .addScaledVector(this.viewForward, depth)
+        .addScaledVector(this.viewUp, startAbove);
+    } else {
+      this.viewCenter.set(0, 40, -depth);
+    }
 
-    const speed = randomBetween(9, 16) * (this.lowPower ? 0.86 : 1);
-    const verticalSpeed = Math.max(3.5, Math.abs(direction.y) * speed);
-    const maxLife = randomBetween(2.4, 3.7);
-    // 让流星在降到低空前就自然淡出，避免尾巴穿过树冠。
-    const life = clamp(
-      Math.min(maxLife, (startY - randomBetween(9, 16)) / verticalSpeed),
-      1.25,
-      maxLife
-    );
+    // 主要向下，只带一点横向偏移；偏移量根据屏幕宽度限制，保证不会从侧边提前离开。
+    const spanEstimate = startAbove + halfHeight * 1.08 + 28;
+    const maxSlant = clamp((halfWidth * 0.6) / spanEstimate, 0.03, 0.22);
+    const slant = randomBetween(-maxSlant, maxSlant);
+    const cosSlant = 1 / Math.sqrt(1 + slant * slant);
+    if (camera) {
+      this.viewCenter.addScaledVector(this.viewRight, randomBetween(-0.22, 0.22) * halfWidth);
+    }
+    const direction = new THREE.Vector3();
+    if (camera) {
+      direction
+        .copy(this.viewUp)
+        .multiplyScalar(-1)
+        .addScaledVector(this.viewRight, slant)
+        .normalize();
+    } else {
+      direction.set(slant, -1, 0).normalize();
+    }
 
-    const base = new THREE.Vector3(
-      Math.sin(azimuth) * radius,
-      startY,
-      Math.cos(azimuth) * radius
-    );
+    // 从起点到画面底部，再加上整条尾巴滑出画面所需的距离。
+    const totalVertical = startAbove + halfHeight * 1.08 + 22 + 6;
+    const travel = totalVertical / cosSlant;
+    const duration = randomBetween(3.8, 5.2);
+    const speed = travel / duration;
+    const life = duration;
+
+    const base = this.viewCenter.clone();
     const baseColor = new THREE.Color(pickRandom(METEOR_COLORS));
     const headColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.58);
-    const sizeScale = clamp(radius / 72, 1, 1.55);
+    const sizeScale = clamp(depth / 72, 1, 1.55);
 
     // 垂直于飞行方向的两个轴，用来给尾迹粒子制造细微的散开。
     const sideways = new THREE.Vector3(direction.z, 0, -direction.x);
@@ -3505,7 +3515,7 @@ class MeteorField {
         colors[offset] = headColor.r;
         colors[offset + 1] = headColor.g;
         colors[offset + 2] = headColor.b;
-        sizes[index] = (4.4 + Math.random() * 1.6) * sizeScale;
+        sizes[index] = (5.8 + Math.random() * 2.0) * sizeScale;
       } else {
         const sideJitter = randomBetween(-spread, spread);
         const upJitter = randomBetween(-spread, spread) * 0.72;
@@ -3523,7 +3533,7 @@ class MeteorField {
         colors[offset] = this.tailColor.r;
         colors[offset + 1] = this.tailColor.g;
         colors[offset + 2] = this.tailColor.b;
-        sizes[index] = (2.3 - tailT * 1.15) * randomBetween(0.7, 1.15) * sizeScale;
+        sizes[index] = (2.8 - tailT * 1.35) * randomBetween(0.75, 1.15) * sizeScale;
       }
 
       starts[index] = time;
@@ -4063,7 +4073,7 @@ try {
 } catch (error) {
   // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
   console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
-  import('./fallback2d.js?v=20261211-6')
+  import('./fallback2d.js?v=20261211-7')
     .then(({ startFallback }) => {
       if (!startFallback()) showInitFailure(error);
     })

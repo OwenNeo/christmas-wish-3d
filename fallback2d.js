@@ -610,17 +610,23 @@ function spawnMeteorVolley() {
 
 function spawnMeteor() {
   if (!state.meteorsRunning) return;
-  const fromLeft = Math.random() < 0.5;
-  const angle = fromLeft
-    ? randomBetween(0.34, 0.62)
-    : Math.PI - randomBetween(0.34, 0.62);
-  const speed = Math.max(state.width, state.height) * randomBetween(0.48, 0.82);
-  const life = randomBetween(1.35, 2.15);
+  const width = state.width;
+  const height = state.height;
+  // 从画面上沿之外进入，穿过整片夜空，连同尾巴一起落到下沿之外。
+  const startX = randomBetween(0.18, 0.82) * width;
+  const startY = -0.1 * height;
+  const duration = randomBetween(2.6, 4.0);
+  const verticalSpeed = (height * 1.42 - startY) / duration;
+  // 只带一点朝画面中心方向的横向偏移，保证流星从顶部划到底部。
+  const slant = randomBetween(0.05, 0.18);
+  const towardCenter = startX < width * 0.5 ? 1 : -1;
+  const vx = Math.tan(slant) * verticalSpeed * towardCenter;
+  const life = duration * 1.1;
   state.meteors.push({
-    x: randomBetween(0.04, 0.96) * state.width,
-    y: randomBetween(0.05, 0.34) * state.height,
-    vx: Math.cos(angle) * speed,
-    vy: Math.sin(angle) * speed,
+    x: startX,
+    y: startY,
+    vx,
+    vy: verticalSpeed,
     life,
     maxLife: life,
     size: randomBetween(1.7, 2.7),
@@ -687,9 +693,9 @@ function updateScene(delta, now) {
   }
   state.meteors = state.meteors.filter((meteor) => (
     meteor.life > 0
-    && meteor.x > -140
-    && meteor.x < state.width + 140
-    && meteor.y < state.height * 1.1
+    && meteor.x > -220
+    && meteor.x < state.width + 220
+    && meteor.y < state.height * 2.6
   ));
 }
 
@@ -1014,9 +1020,8 @@ function drawMeteors() {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const meteor of state.meteors) {
-    const fade = clamp(meteor.life / meteor.maxLife, 0, 1);
-    const fadeIn = clamp((meteor.maxLife - meteor.life) / 0.2, 0, 1);
-    const alpha = fade * fadeIn;
+    // 只在画面之外淡入；飞行途中保持亮度，直到整条尾巴也落到画面下沿之外。
+    const alpha = clamp((meteor.maxLife - meteor.life) / 0.25, 0, 1);
 
     // 尾迹：靠近头部的粒子最亮最大，向后逐渐缩小、消散。
     for (const point of meteor.tail) {
