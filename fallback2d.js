@@ -29,17 +29,14 @@ const state = {
   trail: [],
   orb: null,
   fireworks: [],
-  meteors: [],
   activeBlessings: [],
   timers: new Set(),
   runToken: 0,
   blessingTimer: 0,
   fireworkTimer: 0,
-  meteorTimer: 0,
   toastTimer: 0,
   blessingsRunning: false,
   fireworksRunning: false,
-  meteorsRunning: false,
   isComposing: false,
   audioCtx: null,
   reduceMotion: false,
@@ -103,8 +100,6 @@ const FIREWORK_COLORS = [
   '#ffbe7d',
   '#fff0bd',
 ];
-
-const METEOR_COLORS = ['#fff3cf', '#d6efff', '#e7d4ff', '#ffe0bb'];
 
 function randomBetween(min, max) {
   return min + Math.random() * (max - min);
@@ -544,7 +539,6 @@ function completeWish() {
   playChime('complete');
   startFireworks();
   spawnFirework();
-  startMeteors();
   later(2600, finishExperience);
 }
 
@@ -587,54 +581,6 @@ function spawnFirework() {
       color,
     });
   }
-}
-
-function startMeteors() {
-  if (state.meteorsRunning) return;
-  state.meteorsRunning = true;
-  state.meteorTimer = window.setTimeout(spawnMeteorVolley, 650);
-}
-
-function spawnMeteorVolley() {
-  if (!state.meteorsRunning) return;
-  spawnMeteor();
-  // 偶尔在片刻之后再补一颗，形成前后错落的流星雨。
-  if (Math.random() < 0.55) {
-    window.setTimeout(spawnMeteor, randomBetween(180, 420));
-  }
-  state.meteorTimer = window.setTimeout(
-    spawnMeteorVolley,
-    randomBetween(2600, 4500)
-  );
-}
-
-function spawnMeteor() {
-  if (!state.meteorsRunning) return;
-  const width = state.width;
-  const height = state.height;
-  // 统一的 45° 斜向：所有流星都从左上方向右下方划过。
-  const startMargin = 0.12 * height;
-  const endMargin = 0.5 * height;
-  const duration = randomBetween(2.6, 4.0);
-  const verticalSpeed = (height + startMargin + endMargin) / duration;
-  // 让 45° 斜线在屏幕上尽量完整地穿过：顶部偏左进入，底部偏右离开。
-  const topCrossX = (width - height) / 2;
-  const startX = topCrossX - startMargin;
-  const startY = -startMargin;
-  const vx = verticalSpeed;
-  const vy = verticalSpeed;
-  const life = duration * 1.15;
-  state.meteors.push({
-    x: startX,
-    y: startY,
-    vx,
-    vy,
-    life,
-    maxLife: life,
-    size: randomBetween(1.7, 2.7),
-    color: METEOR_COLORS[Math.floor(Math.random() * METEOR_COLORS.length)],
-    tail: [],
-  });
 }
 
 function updateScene(delta, now) {
@@ -680,25 +626,6 @@ function updateScene(delta, now) {
     particle.life -= delta;
   }
   state.fireworks = state.fireworks.filter((particle) => particle.life > 0);
-
-  for (const meteor of state.meteors) {
-    meteor.x += meteor.vx * delta;
-    meteor.y += meteor.vy * delta;
-    meteor.life -= delta;
-    // 每一帧在流星头的位置留下一颗粒子，越早的粒子越暗、越小，形成粒子尾迹。
-    meteor.tail.unshift({ x: meteor.x, y: meteor.y, life: 1 });
-    if (meteor.tail.length > 26) meteor.tail.pop();
-    for (const point of meteor.tail) {
-      point.life -= delta * 1.9;
-    }
-    meteor.tail = meteor.tail.filter((point) => point.life > 0.03);
-  }
-  state.meteors = state.meteors.filter((meteor) => (
-    meteor.life > 0
-    && meteor.x > -220
-    && meteor.x < state.width + 220
-    && meteor.y < state.height * 2.6
-  ));
 }
 
 function drawBackground(time) {
@@ -1016,55 +943,12 @@ function drawFireworks() {
   ctx.restore();
 }
 
-function drawMeteors() {
-  if (state.meteors.length === 0) return;
-  const ctx = state.ctx;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const meteor of state.meteors) {
-    // 只在画面之外淡入；飞行途中保持亮度，直到整条尾巴也落到画面下沿之外。
-    const alpha = clamp((meteor.maxLife - meteor.life) / 0.25, 0, 1);
-
-    // 尾迹：靠近头部的粒子最亮最大，向后逐渐缩小、消散。
-    for (const point of meteor.tail) {
-      const t = point.life;
-      ctx.globalAlpha = alpha * t * t * 0.75;
-      ctx.fillStyle = meteor.color;
-      ctx.beginPath();
-      ctx.arc(point.x, point.y, meteor.size * (0.35 + t * 1.15), 0, TAU);
-      ctx.fill();
-    }
-
-    // 流星头：亮核加十字星芒，让远处也能清楚看到飞行方向。
-    const pulse = 0.85 + 0.15 * Math.sin(state.time * 18 + meteor.x * 0.02);
-    ctx.globalAlpha = alpha * 0.95;
-    ctx.fillStyle = '#fffaf0';
-    ctx.beginPath();
-    ctx.arc(meteor.x, meteor.y, meteor.size * 1.45 * pulse, 0, TAU);
-    ctx.fill();
-
-    ctx.globalAlpha = alpha * 0.55;
-    ctx.strokeStyle = meteor.color;
-    ctx.lineWidth = 0.8;
-    const ray = meteor.size * 4.2 * pulse;
-    ctx.beginPath();
-    ctx.moveTo(meteor.x - ray, meteor.y);
-    ctx.lineTo(meteor.x + ray, meteor.y);
-    ctx.moveTo(meteor.x, meteor.y - ray);
-    ctx.lineTo(meteor.x, meteor.y + ray);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 function draw(time) {
   const ctx = state.ctx;
   if (!ctx) return;
   ctx.clearRect(0, 0, state.width, state.height);
   drawBackground(time);
   drawStars(time);
-  // 流星属于远景天空，先于地面和圣诞树绘制，让树冠自然遮挡经过树后的部分。
-  drawMeteors();
   drawGround(time);
   drawTree(time);
   drawTopStar(time);
