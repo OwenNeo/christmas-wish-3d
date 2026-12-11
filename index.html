@@ -21,7 +21,7 @@
   </script>
 
   <!-- 版本查询串用于避免浏览器继续使用旧版样式或脚本缓存 -->
-  <link rel="stylesheet" href="./style.css?v=20261211-7" />
+  <link rel="stylesheet" href="./style.css?v=20261211-8" />
 </head>
 <body>
   <!-- 3D 画布层 -->
@@ -95,14 +95,6 @@
   <!-- 轻提示 -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- 星树与祝福持续一段时间后出现的重新开始入口 -->
-  <div id="finished-actions" class="finished-actions" hidden>
-    <button id="restart-btn" class="ghost-btn" type="button">
-      再写一个愿望
-      <span aria-hidden="true">↻</span>
-    </button>
-  </div>
-
   <!-- 加载遮罩：静态导入失败时也能显示清晰提示 -->
   <div id="scene-loading" class="scene-loading">
     <div class="loader-star" aria-hidden="true">✦</div>
@@ -126,6 +118,6 @@
       loader.querySelector('span').textContent = '请检查网络连接后刷新页面重试';
     }, 12000);
   </script>
-  <script type="module" src="./main.js?v=20261211-23"></script>
+  <script type="module" src="./main.js?v=20261211-26"></script>
 </body>
 </html>

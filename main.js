@@ -4,8 +4,7 @@
  * 主流程：
  *   许愿输入 → 心愿化作小型星形灯 → 星形灯沿 3D 螺旋上升
  *   → 圣诞树按高度同步生长，两侧祝福随生长逐渐出现
- *   → 树完成后，环绕场景的远景烟花持续绽放
- *   → 祝福持续，可重新开始
+ *   → 树完成后，环绕场景的远景烟花与流星持续出现
  *
  * 说明：
  * - 所有贴图（星芒、针叶、辉光、雪花）均由 Canvas 程序化生成。
@@ -41,8 +40,6 @@ const dom = {
   captionText: document.getElementById('caption-text'),
   blessingLayer: document.getElementById('blessing-layer'),
   toast: document.getElementById('toast'),
-  finishedActions: document.getElementById('finished-actions'),
-  restartBtn: document.getElementById('restart-btn'),
   loading: document.getElementById('scene-loading'),
 };
 
@@ -161,11 +158,13 @@ const FIREWORK_COLORS = [
   0xffe28a,
 ];
 
+/** 流星主色池：月白、淡金、冰蓝与浅紫，保持夜空里柔和的冷暖混合。 */
+const METEOR_COLORS = [0xfff2cf, 0xcfeaff, 0xe1c8ff, 0xffd9b0];
+
 /** 根据设备能力给粒子数量和分辨率分级；低端设备自动降级。 */
 const QUALITY = detectQuality();
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
 
 let graphemeSegmenter = null;
 try {
@@ -1020,9 +1019,12 @@ class SnowGroundParticles {
     this.scene = scene;
     this.tree = tree;
     this.baseY = tree.baseY;
-    this.innerRadius = tree.maxRadius * 0.16;
-    this.outerRadius = tree.maxRadius * 3.0;
+    this.innerRadius = tree.maxRadius * 0.18;
+    this.outerRadius = tree.maxRadius * 3.05;
     this.count = quality.lowPower ? 680 : 1200;
+    // 雪地以圣诞树为圆心分成一圈圈同心环，环与环之间留出均匀间距；
+    // 点仍然沿圆周分布并带轻微抖动，避免看起来像机械的标尺线。
+    this.ringCount = quality.lowPower ? 16 : 24;
     this.random = seededRandom(20261230);
 
     const positions = new Float32Array(this.count * 3);
@@ -1032,57 +1034,90 @@ class SnowGroundParticles {
     const phases = new Float32Array(this.count);
     const spreads = new Float32Array(this.count);
     const color = new THREE.Color();
-    const innerSq = this.innerRadius * this.innerRadius;
-    const outerSq = this.outerRadius * this.outerRadius;
+    const ringGap = (this.outerRadius - this.innerRadius) / this.ringCount;
 
-    for (let i = 0; i < this.count; i += 1) {
-      // 环带均匀采样：不会在树根中心堆成一大团，也不会在远处形成硬圆边。
-      const radius = Math.sqrt(innerSq + this.random() * (outerSq - innerSq));
-      const spread = clamp(
-        (radius - this.innerRadius) / Math.max(1e-5, this.outerRadius - this.innerRadius),
-        0,
-        1
-      );
-      const angle = this.random() * TAU;
-      positions[i * 3] = Math.cos(angle) * radius;
-      // 与树底绿色粒子共面；只留极小的高度抖动，避免看起来像一层悬浮的雾。
-      positions[i * 3 + 1] = this.baseY + (this.random() - 0.5) * 0.01;
-      positions[i * 3 + 2] = Math.sin(angle) * radius;
-
-      const warmRoll = this.random();
-      const warm = warmRoll < 0.1 || (spread < 0.34 && warmRoll < 0.22);
-      if (warm) {
-        color.setHSL(0.095 + this.random() * 0.035, 0.28 + this.random() * 0.18, 0.72 + this.random() * 0.14);
-      } else if (this.random() < 0.26) {
-        color.setHSL(0.565 + this.random() * 0.035, 0.22 + this.random() * 0.16, 0.70 + this.random() * 0.14);
-      } else {
-        color.setHSL(0.52 + this.random() * 0.03, 0.06 + this.random() * 0.12, 0.78 + this.random() * 0.12);
+    // 按半径分配每环粒子数：内环周长小、外环周长大，密度看起来更均匀。
+    const ringCounts = new Array(this.ringCount).fill(0);
+    let weights = 0;
+    for (let ring = 0; ring < this.ringCount; ring += 1) {
+      weights += 0.55 + (ring + 0.5) / this.ringCount;
+    }
+    let assigned = 0;
+    for (let ring = 0; ring < this.ringCount; ring += 1) {
+      const weight = 0.55 + (ring + 0.5) / this.ringCount;
+      ringCounts[ring] = Math.max(8, Math.round((this.count * weight) / weights));
+      assigned += ringCounts[ring];
+    }
+    let adjust = 0;
+    while (assigned !== this.count) {
+      const ring = adjust % this.ringCount;
+      if (assigned < this.count) {
+        ringCounts[ring] += 1;
+        assigned += 1;
+      } else if (ringCounts[ring] > 8) {
+        ringCounts[ring] -= 1;
+        assigned -= 1;
       }
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
+      adjust += 1;
+    }
 
-      // 少量大而极淡的软粒子撑起“雪面”，其余仍是稀疏的小雪粒与闪光，
-      // 这样既有地面的整体感，又不会变成密集的粒子地毯。
-      const haze = this.random() < 0.3;
-      const sparkle = !haze && this.random() < 0.075;
-      if (haze) {
-        sizes[i] = 1.3 + this.random() * 1.5;
-      } else if (sparkle) {
-        sizes[i] = 1.0 + this.random() * 1.0;
-      } else {
-        sizes[i] = 0.38 + Math.pow(this.random(), 1.4) * 0.62;
+    let index = 0;
+    for (let ring = 0; ring < this.ringCount; ring += 1) {
+      const ringRadius = this.innerRadius + (ring + 0.5) * ringGap;
+      // 每一环使用不同的起始角，让相邻环的粒子错开，形成细碎的雪面纹理。
+      const ringPhase = this.random() * TAU;
+      const ringSize = ringCounts[ring];
+      for (let j = 0; j < ringSize && index < this.count; j += 1, index += 1) {
+        const i = index;
+        const angle = ringPhase
+          + (j / ringSize) * TAU
+          + (this.random() - 0.5) * (TAU / ringSize) * 0.55;
+        const radius = ringRadius + (this.random() - 0.5) * ringGap * 0.22;
+        const spread = clamp(
+          (radius - this.innerRadius) / Math.max(1e-5, this.outerRadius - this.innerRadius),
+          0,
+          1
+        );
+        positions[i * 3] = Math.cos(angle) * radius;
+        // 与树底绿色粒子共面；只留极小的高度抖动，避免看起来像一层悬浮的雾。
+        positions[i * 3 + 1] = this.baseY + (this.random() - 0.5) * 0.01;
+        positions[i * 3 + 2] = Math.sin(angle) * radius;
+
+        const warmRoll = this.random();
+        const warm = warmRoll < 0.1 || (spread < 0.34 && warmRoll < 0.22);
+        if (warm) {
+          color.setHSL(0.095 + this.random() * 0.035, 0.28 + this.random() * 0.18, 0.72 + this.random() * 0.14);
+        } else if (this.random() < 0.26) {
+          color.setHSL(0.565 + this.random() * 0.035, 0.22 + this.random() * 0.16, 0.70 + this.random() * 0.14);
+        } else {
+          color.setHSL(0.52 + this.random() * 0.03, 0.06 + this.random() * 0.12, 0.78 + this.random() * 0.12);
+        }
+        colors[i * 3] = color.r;
+        colors[i * 3 + 1] = color.g;
+        colors[i * 3 + 2] = color.b;
+
+        // 少量大而极淡的软粒子撑起“雪面”，其余仍是稀疏的小雪粒与闪光，
+        // 这样既有地面的整体感，又不会变成密集的粒子地毯。
+        const haze = this.random() < 0.3;
+        const sparkle = !haze && this.random() < 0.075;
+        if (haze) {
+          sizes[i] = 1.3 + this.random() * 1.5;
+        } else if (sparkle) {
+          sizes[i] = 1.0 + this.random() * 1.0;
+        } else {
+          sizes[i] = 0.42 + Math.pow(this.random(), 1.4) * 0.68;
+        }
+        // 外缘逐渐变淡，让雪地边界自然消失在夜色里。
+        const edgeFade = 1 - smoothstep(this.outerRadius * 0.7, this.outerRadius, radius);
+        const baseAlpha = haze
+          ? 0.05 + this.random() * 0.06
+          : sparkle
+            ? 0.3 + this.random() * 0.25
+            : 0.16 + this.random() * 0.24;
+        alphas[i] = baseAlpha * (0.35 + edgeFade * 0.65);
+        phases[i] = this.random() * TAU;
+        spreads[i] = spread;
       }
-      // 外缘逐渐变淡，让雪地边界自然消失在夜色里。
-      const edgeFade = 1 - smoothstep(this.outerRadius * 0.7, this.outerRadius, radius);
-      const baseAlpha = haze
-        ? 0.035 + this.random() * 0.055
-        : sparkle
-          ? 0.22 + this.random() * 0.22
-          : 0.1 + this.random() * 0.2;
-      alphas[i] = baseAlpha * (0.35 + edgeFade * 0.65);
-      phases[i] = this.random() * TAU;
-      spreads[i] = spread;
     }
 
     const geometry = new THREE.BufferGeometry();
@@ -1114,18 +1149,21 @@ class SnowGroundParticles {
         varying float vAlpha;
 
         void main() {
-          // 从树根附近开始、逐步向雪地外缘显现。
-          float growth = smoothstep(aSpread * 0.62, aSpread * 0.62 + 0.2, uReveal);
+          // 从树根附近开始，一环一环向外显现；环带越靠外，出现得越晚。
+          float growth = smoothstep(aSpread * 0.94, aSpread * 0.94 + 0.055, uReveal);
           float twinkle = 0.7 + 0.3 * sin(uTime * (0.6 + aPhase * 0.12) + aPhase * 2.9);
+          // 一道窄而亮的环带缓慢向外扩散，让同心环结构在雪地完全显现后仍然清晰可见。
+          float ringPhase = fract(uTime * 0.11);
+          float ringWave = smoothstep(0.065, 0.0, abs(ringPhase - aSpread));
           vec3 transformed = position;
           transformed.y += sin(uTime * 0.45 + aPhase) * 0.004;
 
           vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
           gl_PointSize = aSize * uPixelRatio * (94.0 / max(8.0, -mvPosition.z))
-            * growth * (0.82 + 0.22 * twinkle);
+            * growth * (0.82 + 0.22 * twinkle + 0.62 * ringWave);
           gl_Position = projectionMatrix * mvPosition;
           vColor = aColor;
-          vAlpha = aAlpha * growth * (0.58 + 0.42 * twinkle);
+          vAlpha = aAlpha * growth * (0.58 + 0.42 * twinkle + 0.85 * ringWave);
         }
       `,
       fragmentShader: `
@@ -3181,6 +3219,326 @@ class FireworkField {
   }
 }
 
+/**
+ * 环绕整个场景的远景流星。
+ * 每颗流星由一颗明亮的流星头和数十颗尾迹粒子组成；位置推进全部在 GPU 中完成，
+ * CPU 只在生成时写入一批属性，所以多颗流星同时划过也不会带来明显的逐帧开销。
+ * 生成方位与远景烟花一致，会优先落在当前视野内，同时补充其他方向的流星。
+ */
+class MeteorField {
+  constructor(scene, quality, camera) {
+    this.lowPower = quality.lowPower;
+    this.capacityMeteors = quality.lowPower ? 5 : 8;
+    this.tailCount = quality.lowPower ? 24 : 44;
+    this.stride = this.tailCount + 1;
+    this.capacity = this.capacityMeteors * this.stride;
+    this.intervalScale = quality.lowPower ? 1.5 : 1;
+    this.camera = camera || null;
+    this.viewDirection = new THREE.Vector3();
+    this.running = false;
+    this.countdown = 0;
+    this.cursor = 0;
+    this.sparkColor = new THREE.Color();
+    this.tailColor = new THREE.Color();
+
+    const positions = new Float32Array(this.capacity * 3);
+    const directions = new Float32Array(this.capacity * 3);
+    const jitters = new Float32Array(this.capacity * 3);
+    const colors = new Float32Array(this.capacity * 3);
+    const starts = new Float32Array(this.capacity).fill(-1000);
+    const lives = new Float32Array(this.capacity);
+    const speeds = new Float32Array(this.capacity);
+    const tails = new Float32Array(this.capacity);
+    const sizes = new Float32Array(this.capacity);
+    const seeds = new Float32Array(this.capacity);
+
+    this.attributes = {
+      position: new THREE.BufferAttribute(positions, 3),
+      direction: new THREE.BufferAttribute(directions, 3),
+      jitter: new THREE.BufferAttribute(jitters, 3),
+      color: new THREE.BufferAttribute(colors, 3),
+      start: new THREE.BufferAttribute(starts, 1),
+      life: new THREE.BufferAttribute(lives, 1),
+      speed: new THREE.BufferAttribute(speeds, 1),
+      tail: new THREE.BufferAttribute(tails, 1),
+      size: new THREE.BufferAttribute(sizes, 1),
+      seed: new THREE.BufferAttribute(seeds, 1),
+    };
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', this.attributes.position);
+    geometry.setAttribute('aDirection', this.attributes.direction);
+    geometry.setAttribute('aJitter', this.attributes.jitter);
+    geometry.setAttribute('aColor', this.attributes.color);
+    geometry.setAttribute('aStart', this.attributes.start);
+    geometry.setAttribute('aLife', this.attributes.life);
+    geometry.setAttribute('aSpeed', this.attributes.speed);
+    geometry.setAttribute('aTail', this.attributes.tail);
+    geometry.setAttribute('aSize', this.attributes.size);
+    geometry.setAttribute('aSeed', this.attributes.seed);
+
+    this.uniforms = {
+      uTime: { value: 0 },
+      uPixelRatio: { value: quality.dpr },
+    };
+
+    const material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uPixelRatio;
+        attribute vec3 aDirection;
+        attribute vec3 aJitter;
+        attribute vec3 aColor;
+        attribute float aStart;
+        attribute float aLife;
+        attribute float aSpeed;
+        attribute float aTail;
+        attribute float aSize;
+        attribute float aSeed;
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vTail;
+
+        void main() {
+          float age = uTime - aStart;
+          float alive = step(0.0, age) * step(age, aLife);
+          float t = max(age, 0.0);
+          float k = clamp(t / max(aLife, 0.001), 0.0, 1.0);
+
+          // 流星头沿直线飞行，尾迹粒子固定拖在身后；尾端略下垂并向外扩散。
+          vec3 head = position + aDirection * (aSpeed * t);
+          vec3 transformed = head - aDirection * (aTail * 22.0);
+          transformed += aJitter * (0.3 + aTail * 1.5);
+          transformed.y -= aTail * aTail * 1.5;
+
+          // 出现时快速淡入，结束前整体变淡，避免流星突然出现或消失。
+          float fadeIn = smoothstep(0.0, 0.26, age);
+          float flicker = 0.62 + 0.38 * sin(aSeed * 31.0 + t * 19.0 + aTail * 9.0);
+          vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+          // 跑到相机身后的流星直接收缩，避免负深度被投影到屏幕边缘。
+          float frontFacing = step(mvPosition.z, -0.5);
+          float headBoost = 1.0 - smoothstep(0.0, 0.12, aTail);
+          gl_PointSize = aSize * uPixelRatio * (240.0 / max(8.0, -mvPosition.z))
+            * alive * fadeIn * frontFacing * (0.75 + 0.25 * flicker) * (1.0 + headBoost * 0.45);
+          gl_Position = projectionMatrix * mvPosition;
+
+          vColor = aColor;
+          vTail = aTail;
+          vAlpha = alive * fadeIn * frontFacing * pow(1.0 - k, 1.35)
+            * mix(0.5, 1.0, pow(1.0 - aTail, 1.4)) * flicker;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vTail;
+
+        void main() {
+          vec2 centered = gl_PointCoord - vec2(0.5);
+          float d = length(centered);
+          if (d > 0.5) discard;
+          float halo = pow(smoothstep(0.5, 0.02, d), 1.8);
+          float head = 1.0 - smoothstep(0.0, 0.1, vTail);
+          // 只有流星头带十字星芒，尾部保持细碎的软光点。
+          vec2 rayDistance = abs(centered);
+          float horizontalRay = smoothstep(0.06, 0.0, rayDistance.y)
+            * smoothstep(0.5, 0.04, rayDistance.x);
+          float verticalRay = smoothstep(0.06, 0.0, rayDistance.x)
+            * smoothstep(0.5, 0.04, rayDistance.y);
+          float crossRay = max(horizontalRay, verticalRay);
+          float shape = halo + crossRay * 1.25 * head;
+          vec3 color = vColor * (0.92 + halo * 0.55);
+          gl_FragColor = vec4(color, clamp(vAlpha * shape, 0.0, 1.0));
+        }
+      `,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+
+    this.points = new THREE.Points(geometry, material);
+    this.points.frustumCulled = false;
+    this.points.visible = false;
+    // 比烟花稍晚绘制，仍然处在树冠和前景之后。
+    this.points.renderOrder = -840;
+    scene.add(this.points);
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.points.visible = true;
+    this.countdown = 0.55 * this.intervalScale;
+  }
+
+  setPixelRatio(pixelRatio) {
+    this.uniforms.uPixelRatio.value = pixelRatio;
+  }
+
+  /** 性能紧张时拉长流星生成的间隔。 */
+  reduce() {
+    this.intervalScale *= 1.35;
+    this.countdown = Math.max(this.countdown, 1.2);
+  }
+
+  /** 以相机当前朝向为基准，让流星优先出现在视野内的夜空中。 */
+  getViewAzimuth() {
+    let azimuth = Math.PI;
+    let halfFov = 0.55;
+    if (this.camera) {
+      this.camera.getWorldDirection(this.viewDirection);
+      this.viewDirection.y = 0;
+      if (this.viewDirection.lengthSq() < 1e-6) {
+        this.viewDirection.set(0, 0, -1);
+      }
+      this.viewDirection.normalize();
+      azimuth = Math.atan2(this.viewDirection.x, this.viewDirection.z);
+      const halfVertical = THREE.MathUtils.degToRad(this.camera.fov) * 0.5;
+      halfFov = Math.atan(Math.tan(halfVertical) * Math.max(0.1, this.camera.aspect));
+    }
+    return { azimuth, halfFov };
+  }
+
+  update(dt, time) {
+    this.uniforms.uTime.value = time;
+    if (!this.running) return;
+
+    this.countdown -= dt;
+    if (this.countdown > 0) return;
+    this.spawnVolley(time);
+    const base = this.lowPower ? randomBetween(3.2, 5.0) : randomBetween(2.2, 3.8);
+    this.countdown = base * this.intervalScale;
+  }
+
+  spawnVolley(time) {
+    if (!this.running) return;
+    const { azimuth: baseAzimuth, halfFov } = this.getViewAzimuth();
+    const portrait = window.innerWidth < 760
+      || window.innerWidth / Math.max(1, window.innerHeight) < 0.8;
+    // 第一颗落在当前视野内；再随机补一颗到其他方向，让转动视角时也有流星经过。
+    const spread = Math.max(0.2, halfFov * (portrait ? 0.5 : 0.66));
+    this.spawnMeteor(time, baseAzimuth + randomBetween(-spread, spread));
+
+    const extraChance = this.lowPower ? 0.35 : 0.6;
+    if (Math.random() < extraChance) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      this.spawnMeteor(
+        time + randomBetween(0.18, 0.55),
+        baseAzimuth + side * randomBetween(0.75, 2.3)
+      );
+    }
+  }
+
+  spawnMeteor(time, azimuth) {
+    const radius = randomBetween(55, 95);
+    // 起点压得比烟花更低一些，默认视角下就能看到流星划过树梢上方的夜空。
+    const startY = randomBetween(15, 33);
+    // 沿天空的切线方向划过，并带一个向下的倾角；左右方向随机。
+    const tangentSign = Math.random() < 0.5 ? -1 : 1;
+    const direction = new THREE.Vector3(
+      -Math.sin(azimuth) * tangentSign,
+      -randomBetween(0.34, 0.72),
+      Math.cos(azimuth) * tangentSign
+    ).normalize();
+
+    const speed = randomBetween(9, 16) * (this.lowPower ? 0.86 : 1);
+    const verticalSpeed = Math.max(3.5, Math.abs(direction.y) * speed);
+    const maxLife = randomBetween(2.4, 3.7);
+    // 让流星在降到低空前就自然淡出，避免尾巴穿过树冠。
+    const life = clamp(
+      Math.min(maxLife, (startY - randomBetween(9, 16)) / verticalSpeed),
+      1.25,
+      maxLife
+    );
+
+    const base = new THREE.Vector3(
+      Math.sin(azimuth) * radius,
+      startY,
+      Math.cos(azimuth) * radius
+    );
+    const baseColor = new THREE.Color(pickRandom(METEOR_COLORS));
+    const headColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.58);
+    const sizeScale = clamp(radius / 72, 1, 1.55);
+
+    // 垂直于飞行方向的两个轴，用来给尾迹粒子制造细微的散开。
+    const sideways = new THREE.Vector3(direction.z, 0, -direction.x);
+    if (sideways.lengthSq() < 1e-5) sideways.set(1, 0, 0);
+    sideways.normalize();
+    const up = new THREE.Vector3().crossVectors(direction, sideways).normalize();
+
+    const positions = this.attributes.position.array;
+    const directions = this.attributes.direction.array;
+    const jitters = this.attributes.jitter.array;
+    const colors = this.attributes.color.array;
+    const starts = this.attributes.start.array;
+    const lives = this.attributes.life.array;
+    const speeds = this.attributes.speed.array;
+    const tails = this.attributes.tail.array;
+    const sizes = this.attributes.size.array;
+    const seeds = this.attributes.seed.array;
+
+    const slot = this.cursor;
+    this.cursor = (this.cursor + this.stride) % this.capacity;
+
+    for (let i = 0; i <= this.tailCount; i += 1) {
+      const index = (slot + i) % this.capacity;
+      const offset = index * 3;
+      const isHead = i === 0;
+      // 越靠后的尾迹粒子越稀疏、越小；指数让粒子更密集地聚在流星头附近。
+      const tailT = isHead ? 0 : Math.pow(i / this.tailCount, 1.18);
+      const spread = 0.12 + tailT * 0.55;
+
+      positions[offset] = base.x;
+      positions[offset + 1] = base.y;
+      positions[offset + 2] = base.z;
+      directions[offset] = direction.x;
+      directions[offset + 1] = direction.y;
+      directions[offset + 2] = direction.z;
+
+      if (isHead) {
+        jitters[offset] = 0;
+        jitters[offset + 1] = 0;
+        jitters[offset + 2] = 0;
+        colors[offset] = headColor.r;
+        colors[offset + 1] = headColor.g;
+        colors[offset + 2] = headColor.b;
+        sizes[index] = (4.4 + Math.random() * 1.6) * sizeScale;
+      } else {
+        const sideJitter = randomBetween(-spread, spread);
+        const upJitter = randomBetween(-spread, spread) * 0.72;
+        const alongJitter = randomBetween(-0.35, 0.35) * tailT;
+        jitters[offset] = sideways.x * sideJitter + up.x * upJitter + direction.x * alongJitter;
+        jitters[offset + 1] = sideways.y * sideJitter + up.y * upJitter + direction.y * alongJitter;
+        jitters[offset + 2] = sideways.z * sideJitter + up.z * upJitter + direction.z * alongJitter;
+
+        this.sparkColor.copy(baseColor).offsetHSL(
+          (Math.random() - 0.5) * 0.035,
+          (Math.random() - 0.5) * 0.16,
+          (Math.random() - 0.5) * 0.14
+        );
+        this.tailColor.copy(this.sparkColor).lerp(headColor, 0.18 + Math.random() * 0.2);
+        colors[offset] = this.tailColor.r;
+        colors[offset + 1] = this.tailColor.g;
+        colors[offset + 2] = this.tailColor.b;
+        sizes[index] = (2.3 - tailT * 1.15) * randomBetween(0.7, 1.15) * sizeScale;
+      }
+
+      starts[index] = time;
+      lives[index] = life;
+      speeds[index] = speed;
+      tails[index] = tailT;
+      seeds[index] = Math.random() * 10;
+    }
+
+    Object.values(this.attributes).forEach((attribute) => {
+      attribute.needsUpdate = true;
+    });
+  }
+}
+
 /* =========================================================================
  * 10. 应用控制器：状态机、UI、渲染循环
  * ========================================================================= */
@@ -3233,7 +3591,6 @@ class ChristmasApp {
       get triangles() { return window.__xmasApp.renderer.info.render.triangles; },
       get points() { return window.__xmasApp.renderer.info.render.points; },
       get quality() { return { ...QUALITY }; },
-      reset: () => window.__xmasApp.resetExperience(),
     };
     window.__xmasApp = this;
   }
@@ -3321,8 +3678,9 @@ class ChristmasApp {
     this.tree = new ChristmasTree(this.scene, QUALITY);
     // 与树底绿色粒子同平面的稀疏雪地粒子。
     this.snowGround = new SnowGroundParticles(this.scene, this.tree, QUALITY);
-    // 环绕场景的远景烟花，树完成后才开始生成。
+    // 环绕场景的远景烟花与流星，树完成后才开始生成。
     this.fireworks = new FireworkField(this.scene, QUALITY, this.camera);
+    this.meteors = new MeteorField(this.scene, QUALITY, this.camera);
     this.blessings = new BlessingField(dom.blessingLayer, QUALITY.blessingSlots);
 
     this.composer = new EffectComposer(this.renderer);
@@ -3371,8 +3729,6 @@ class ChristmasApp {
       event.preventDefault();
       this.submitWish();
     });
-
-    dom.restartBtn.addEventListener('click', () => this.resetExperience());
 
     // 浏览器要求首次用户交互后才能出声；铃声和背景音乐默认开启，第一次点击
     // 或按键时静默解锁音频，不显示额外的声音开关。
@@ -3505,11 +3861,6 @@ class ChristmasApp {
     return timer;
   }
 
-  clearTimers() {
-    this.timers.forEach((timer) => window.clearTimeout(timer));
-    this.timers.clear();
-  }
-
   setStage(text, speaking = true) {
     dom.captionText.textContent = text;
     dom.stageCaption.classList.toggle('is-speaking', speaking);
@@ -3531,13 +3882,14 @@ class ChristmasApp {
     this.completionScheduled = true;
     // 祝福在上升阶段已经逐渐出现；这里只把数量上限提到最终值，避免完成瞬间集中生成。
     this.blessings.setTreeProgress(1);
-    // 圣诞树完全生成后，环绕夜空的远景烟花开始持续绽放。
+    // 圣诞树完全生成后，环绕夜空的远景烟花开始持续绽放，流星也同时出现。
     this.fireworks.start();
+    this.meteors.start();
     this.audio.play('complete');
     this.setStage('心愿抵达树梢，融进最亮的那颗星', true);
     this.orb?.beginMerge();
 
-    // 树完成后稍作停留，直接进入持续祝福与重新开始入口。
+    // 树完成后稍作停留，进入持续祝福、烟花与流星的阶段。
     this.schedule(2600, () => this.finishExperience());
   }
 
@@ -3546,50 +3898,7 @@ class ChristmasApp {
     this.phase = 'finished';
     document.body.dataset.phase = this.phase;
     // 祝福层不停止，树两侧的彩色祝福会一直渐入渐出。
-    dom.finishedActions.hidden = false;
     this.setStage('祝福还在继续，愿你带着这份温柔向前', true);
-  }
-
-  resetExperience() {
-    this.runToken += 1;
-    this.clearTimers();
-    window.clearTimeout(this.toastTimer);
-    dom.toast.classList.remove('is-visible');
-
-    this.phase = 'wish';
-    document.body.dataset.phase = this.phase;
-    this.isSubmitting = false;
-    this.treeReveal = 0;
-    this.lastCaptionPercent = -1;
-    this.completionScheduled = false;
-
-    if (this.orb) {
-      this.orb.dispose();
-      this.orb = null;
-    }
-    this.tree.setReveal(0);
-    this.snowGround.setReveal(0);
-    this.blessings.stopAndClear();
-    this.fireworks.stopAndClear();
-
-    dom.wishDock.classList.remove('is-leaving', 'is-hidden');
-    dom.finishedActions.hidden = true;
-    dom.stageCaption.style.opacity = '';
-    this.setStage('许下一个心愿，让整棵树为你亮起', false);
-    this.updateCharUI();
-    this.resetCamera();
-    this.audio.play('click');
-
-    if (!isCoarsePointer) {
-      window.setTimeout(() => dom.wishInput.focus(), 120);
-    }
-  }
-
-  resetCamera() {
-    const mobile = window.innerWidth < 760;
-    this.camera.position.set(0, mobile ? 7.6 : 7.3, mobile ? 23.0 : 18.8);
-    this.controls.target.set(0, 5.05, 0);
-    this.controls.update();
   }
 
   updateCameraForViewport() {
@@ -3637,6 +3946,7 @@ class ChristmasApp {
     this.tree.setPixelRatio(pixelRatio);
     this.snowGround.setPixelRatio(pixelRatio);
     this.fireworks.setPixelRatio(pixelRatio);
+    this.meteors.setPixelRatio(pixelRatio);
     if (this.orb) this.orb.setPixelRatio(pixelRatio);
   }
 
@@ -3652,6 +3962,7 @@ class ChristmasApp {
     this.snow.reduce(0.55);
     this.tree.reduce(0.6);
     this.fireworks.reduce(0.6);
+    this.meteors.reduce();
     this.updatePixelRatioUniforms(1);
     this.showToast('已自动降低部分粒子与分辨率，优先保持流畅');
   }
@@ -3715,6 +4026,7 @@ class ChristmasApp {
     this.tree.setReveal(this.treeReveal);
     this.snowGround.update(time, this.treeReveal);
     this.fireworks.update(dt, time);
+    this.meteors.update(dt, time);
 
     this.controls.update();
     this.renderer.info.reset();
@@ -3751,7 +4063,7 @@ try {
 } catch (error) {
   // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
   console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
-  import('./fallback2d.js?v=20261211-3')
+  import('./fallback2d.js?v=20261211-6')
     .then(({ startFallback }) => {
       if (!startFallback()) showInitFailure(error);
     })

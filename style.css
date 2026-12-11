@@ -640,68 +640,6 @@ body[data-phase="finished"] .stage-caption {
   transform: translate(-50%, 0);
 }
 
-.ghost-btn:focus-visible {
-  outline: 2px solid var(--gold-bright);
-  outline-offset: 4px;
-}
-
-/* ---------- 重新开始 ---------- */
-
-.finished-actions {
-  position: fixed;
-  left: 50%;
-  bottom: calc(34px + env(safe-area-inset-bottom));
-  z-index: 90;
-  transform: translateX(-50%);
-  animation: actions-in 700ms 160ms var(--ease-out-expo) both;
-}
-
-.ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 12px 25px;
-  border: 1px solid rgba(255, 219, 139, 0.33);
-  border-radius: 999px;
-  color: rgba(255, 238, 200, 0.92);
-  background: rgba(10, 16, 35, 0.58);
-  box-shadow:
-    0 14px 44px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 245, 210, 0.08);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  font-family: var(--font-display);
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  cursor: pointer;
-  transition:
-    transform 220ms var(--ease-out-expo),
-    color 180ms ease,
-    border-color 180ms ease,
-    box-shadow 240ms ease;
-}
-
-.ghost-btn span {
-  color: var(--gold);
-  font-size: 16px;
-  line-height: 1;
-}
-
-.ghost-btn:hover {
-  color: #fff3cc;
-  border-color: rgba(255, 226, 158, 0.58);
-  transform: translateY(-2px);
-  box-shadow:
-    0 18px 50px rgba(0, 0, 0, 0.42),
-    0 0 26px rgba(255, 202, 105, 0.12),
-    inset 0 1px 0 rgba(255, 245, 210, 0.12);
-}
-
-.ghost-btn:active {
-  transform: translateY(0) scale(0.985);
-}
-
 /* ---------- 加载遮罩 ---------- */
 
 .scene-loading {
@@ -831,15 +769,6 @@ body[data-phase="finished"] .stage-caption {
   32% { opacity: 1; filter: blur(0) brightness(1.22); transform: translateX(-50%) translateY(-2px) scale(1.012); }
   100% { opacity: 0; filter: blur(14px) brightness(1.8); transform: translateX(-50%) translateY(-64px) scale(0.94); }
 }
-
-
-
-
-@keyframes actions-in {
-  from { opacity: 0; transform: translate(-50%, 14px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
-}
-
 @keyframes loader-pulse {
   0%, 100% { transform: scale(0.86) rotate(0deg); opacity: 0.55; }
   50% { transform: scale(1.08) rotate(90deg); opacity: 1; }
@@ -970,16 +899,6 @@ body[data-phase="finished"] .stage-caption {
     padding: 8px 14px;
     font-size: 11px;
     white-space: nowrap;
-  }
-
-  .finished-actions {
-    bottom: calc(20px + env(safe-area-inset-bottom));
-  }
-
-  .ghost-btn {
-    min-height: 44px;
-    padding: 10px 20px;
-    font-size: 12px;
   }
 }
 

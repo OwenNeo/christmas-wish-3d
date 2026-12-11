@@ -29,14 +29,17 @@ const state = {
   trail: [],
   orb: null,
   fireworks: [],
+  meteors: [],
   activeBlessings: [],
   timers: new Set(),
   runToken: 0,
   blessingTimer: 0,
   fireworkTimer: 0,
+  meteorTimer: 0,
   toastTimer: 0,
   blessingsRunning: false,
   fireworksRunning: false,
+  meteorsRunning: false,
   isComposing: false,
   audioCtx: null,
   reduceMotion: false,
@@ -101,6 +104,8 @@ const FIREWORK_COLORS = [
   '#fff0bd',
 ];
 
+const METEOR_COLORS = ['#fff3cf', '#d6efff', '#e7d4ff', '#ffe0bb'];
+
 function randomBetween(min, max) {
   return min + Math.random() * (max - min);
 }
@@ -151,8 +156,6 @@ function cacheDom() {
   dom.captionText = document.getElementById('caption-text');
   dom.blessingLayer = document.getElementById('blessing-layer');
   dom.toast = document.getElementById('toast');
-  dom.finishedActions = document.getElementById('finished-actions');
-  dom.restartBtn = document.getElementById('restart-btn');
   dom.loading = document.getElementById('scene-loading');
 }
 
@@ -167,13 +170,6 @@ function replaceControls() {
   dom.wishSubmit = nextForm.querySelector('#wish-submit');
   dom.charCount = nextForm.querySelector('#char-count');
   dom.inputHint = nextForm.querySelector('#input-hint');
-
-  if (dom.restartBtn) {
-    const oldRestart = dom.restartBtn;
-    const nextRestart = oldRestart.cloneNode(true);
-    oldRestart.replaceWith(nextRestart);
-    dom.restartBtn = nextRestart;
-  }
 }
 
 function prepareDom() {
@@ -182,7 +178,6 @@ function prepareDom() {
   replaceControls();
 
   dom.blessingLayer.textContent = '';
-  dom.finishedActions.hidden = true;
   dom.wishDock.classList.remove('is-leaving', 'is-hidden');
   dom.wishInput.disabled = false;
   dom.wishInput.value = '';
@@ -334,14 +329,24 @@ function buildScene() {
     });
   }
 
-  for (let i = 0; i < 82; i += 1) {
-    state.ground.push({
-      nx: randomBetween(-1.2, 1.2),
-      depth: Math.random(),
-      size: randomBetween(0.45, 1.5),
-      alpha: randomBetween(0.08, 0.34),
-      phase: randomBetween(0, TAU),
-    });
+  // 雪地以树干为圆心分成一圈圈同心环；每环的粒子沿椭圆均匀铺开，
+  // 环数固定，越往外环上的粒子越多，远看就是一层层向外扩散的雪光。
+  const groundRings = 16;
+  for (let ring = 0; ring < groundRings; ring += 1) {
+    const ringT = (ring + 1) / groundRings;
+    const radius = ringT * 1.92;
+    const count = 7 + Math.round(ringT * 14);
+    const ringPhase = Math.random() * TAU;
+    for (let j = 0; j < count; j += 1) {
+      state.ground.push({
+        radius: radius + randomBetween(-0.035, 0.035),
+        angle: ringPhase + (j / count) * TAU + randomBetween(-0.06, 0.06),
+        ring: ringT,
+        size: randomBetween(0.45, 1.55),
+        alpha: randomBetween(0.09, 0.36),
+        phase: randomBetween(0, TAU),
+      });
+    }
   }
 }
 
@@ -446,7 +451,6 @@ function bindUI() {
     event.preventDefault();
     submitWish();
   });
-  dom.restartBtn.addEventListener('click', resetExperience);
 
   const unlockAudio = () => {
     ensureAudio();
@@ -530,13 +534,6 @@ function spawnBlessing() {
   element.addEventListener('animationend', cleanup, { once: true });
 }
 
-function stopBlessings() {
-  state.blessingsRunning = false;
-  window.clearTimeout(state.blessingTimer);
-  state.activeBlessings.forEach((element) => element.remove());
-  state.activeBlessings = [];
-}
-
 function completeWish() {
   if (state.phase !== 'ascending') return;
   state.phase = 'treeComplete';
@@ -547,6 +544,7 @@ function completeWish() {
   playChime('complete');
   startFireworks();
   spawnFirework();
+  startMeteors();
   later(2600, finishExperience);
 }
 
@@ -554,7 +552,6 @@ function finishExperience() {
   if (state.phase !== 'treeComplete') return;
   state.phase = 'finished';
   document.body.dataset.phase = 'finished';
-  dom.finishedActions.hidden = false;
   setStage('祝福还在继续，愿你带着这份温柔向前', true);
 }
 
@@ -592,40 +589,44 @@ function spawnFirework() {
   }
 }
 
-function stopFireworks() {
-  state.fireworksRunning = false;
-  window.clearTimeout(state.fireworkTimer);
-  state.fireworks = [];
+function startMeteors() {
+  if (state.meteorsRunning) return;
+  state.meteorsRunning = true;
+  state.meteorTimer = window.setTimeout(spawnMeteorVolley, 650);
 }
 
-function resetExperience() {
-  state.runToken += 1;
-  state.timers.forEach((timer) => window.clearTimeout(timer));
-  state.timers.clear();
-  stopBlessings();
-  stopFireworks();
-  window.clearTimeout(state.toastTimer);
-  dom.toast.classList.remove('is-visible');
-
-  state.phase = 'wish';
-  document.body.dataset.phase = 'wish';
-  state.reveal = 0;
-  state.orb = null;
-  state.trail = [];
-  state.fireworks = [];
-  state.activeBlessings = [];
-  dom.finishedActions.hidden = true;
-  dom.wishDock.classList.remove('is-leaving', 'is-hidden');
-  dom.wishInput.disabled = false;
-  dom.wishInput.value = '';
-  dom.inputHint.textContent = `最多 ${MAX_WISH_CHARS} 个字符`;
-  dom.inputHint.classList.remove('is-warning');
-  dom.stageCaption.style.opacity = '';
-  setStage('许下一个心愿，让整棵树为你亮起', false);
-  updateCharUI();
-  if (!window.matchMedia('(pointer: coarse)').matches) {
-    window.setTimeout(() => dom.wishInput.focus(), 160);
+function spawnMeteorVolley() {
+  if (!state.meteorsRunning) return;
+  spawnMeteor();
+  // 偶尔在片刻之后再补一颗，形成前后错落的流星雨。
+  if (Math.random() < 0.55) {
+    window.setTimeout(spawnMeteor, randomBetween(180, 420));
   }
+  state.meteorTimer = window.setTimeout(
+    spawnMeteorVolley,
+    randomBetween(2600, 4500)
+  );
+}
+
+function spawnMeteor() {
+  if (!state.meteorsRunning) return;
+  const fromLeft = Math.random() < 0.5;
+  const angle = fromLeft
+    ? randomBetween(0.34, 0.62)
+    : Math.PI - randomBetween(0.34, 0.62);
+  const speed = Math.max(state.width, state.height) * randomBetween(0.48, 0.82);
+  const life = randomBetween(1.35, 2.15);
+  state.meteors.push({
+    x: randomBetween(0.04, 0.96) * state.width,
+    y: randomBetween(0.05, 0.34) * state.height,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    life,
+    maxLife: life,
+    size: randomBetween(1.7, 2.7),
+    color: METEOR_COLORS[Math.floor(Math.random() * METEOR_COLORS.length)],
+    tail: [],
+  });
 }
 
 function updateScene(delta, now) {
@@ -671,6 +672,25 @@ function updateScene(delta, now) {
     particle.life -= delta;
   }
   state.fireworks = state.fireworks.filter((particle) => particle.life > 0);
+
+  for (const meteor of state.meteors) {
+    meteor.x += meteor.vx * delta;
+    meteor.y += meteor.vy * delta;
+    meteor.life -= delta;
+    // 每一帧在流星头的位置留下一颗粒子，越早的粒子越暗、越小，形成粒子尾迹。
+    meteor.tail.unshift({ x: meteor.x, y: meteor.y, life: 1 });
+    if (meteor.tail.length > 26) meteor.tail.pop();
+    for (const point of meteor.tail) {
+      point.life -= delta * 1.9;
+    }
+    meteor.tail = meteor.tail.filter((point) => point.life > 0.03);
+  }
+  state.meteors = state.meteors.filter((meteor) => (
+    meteor.life > 0
+    && meteor.x > -140
+    && meteor.x < state.width + 140
+    && meteor.y < state.height * 1.1
+  ));
 }
 
 function drawBackground(time) {
@@ -777,10 +797,18 @@ function drawGround(time) {
   ctx.fill();
 
   for (const point of state.ground) {
-    const x = geometry.cx + point.nx * geometry.half;
-    const y = geometry.base + point.depth * geometry.half * 0.38;
-    const twinkle = 0.58 + 0.42 * Math.sin(time * 0.6 + point.phase);
-    ctx.globalAlpha = point.alpha * twinkle;
+    // 把同心环投影成椭圆：横向半径是 half，纵向按透视压扁。
+    const x = geometry.cx + Math.cos(point.angle) * point.radius * geometry.half;
+    const y = geometry.base + Math.sin(point.angle) * point.radius * geometry.half * 0.38;
+    // 许愿时只留一层极淡的雪光；升星时由内向外一环一环显现。
+    const gate = state.phase === 'wish'
+      ? 0.16
+      : smoothstep(point.ring * 0.9, point.ring * 0.9 + 0.1, state.reveal);
+    const twinkle = 0.58 + 0.42 * Math.sin(time * 1.15 - point.ring * 11 + point.phase);
+    // 一道窄亮的环带缓慢向外扫过，让一圈圈雪光在完成之后仍然能被看见。
+    const ringWave = smoothstep(0.18, 0, Math.abs(((time * 0.075) % 1) - point.ring));
+    ctx.globalAlpha = point.alpha * (0.2 + gate * 0.8)
+      * (0.55 + twinkle * 0.3 + ringWave * 0.55);
     ctx.fillStyle = '#d8f3ee';
     ctx.beginPath();
     ctx.arc(x, y, point.size, 0, TAU);
@@ -980,12 +1008,56 @@ function drawFireworks() {
   ctx.restore();
 }
 
+function drawMeteors() {
+  if (state.meteors.length === 0) return;
+  const ctx = state.ctx;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const meteor of state.meteors) {
+    const fade = clamp(meteor.life / meteor.maxLife, 0, 1);
+    const fadeIn = clamp((meteor.maxLife - meteor.life) / 0.2, 0, 1);
+    const alpha = fade * fadeIn;
+
+    // 尾迹：靠近头部的粒子最亮最大，向后逐渐缩小、消散。
+    for (const point of meteor.tail) {
+      const t = point.life;
+      ctx.globalAlpha = alpha * t * t * 0.75;
+      ctx.fillStyle = meteor.color;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, meteor.size * (0.35 + t * 1.15), 0, TAU);
+      ctx.fill();
+    }
+
+    // 流星头：亮核加十字星芒，让远处也能清楚看到飞行方向。
+    const pulse = 0.85 + 0.15 * Math.sin(state.time * 18 + meteor.x * 0.02);
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.fillStyle = '#fffaf0';
+    ctx.beginPath();
+    ctx.arc(meteor.x, meteor.y, meteor.size * 1.45 * pulse, 0, TAU);
+    ctx.fill();
+
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.strokeStyle = meteor.color;
+    ctx.lineWidth = 0.8;
+    const ray = meteor.size * 4.2 * pulse;
+    ctx.beginPath();
+    ctx.moveTo(meteor.x - ray, meteor.y);
+    ctx.lineTo(meteor.x + ray, meteor.y);
+    ctx.moveTo(meteor.x, meteor.y - ray);
+    ctx.lineTo(meteor.x, meteor.y + ray);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function draw(time) {
   const ctx = state.ctx;
   if (!ctx) return;
   ctx.clearRect(0, 0, state.width, state.height);
   drawBackground(time);
   drawStars(time);
+  // 流星属于远景天空，先于地面和圣诞树绘制，让树冠自然遮挡经过树后的部分。
+  drawMeteors();
   drawGround(time);
   drawTree(time);
   drawTopStar(time);
@@ -1023,7 +1095,6 @@ export function startFallback() {
     window.__xmasFallback = {
       get phase() { return state.phase; },
       get mode() { return '2d'; },
-      reset: resetExperience,
       submit: submitWish,
     };
 
