@@ -1087,3 +1087,864 @@ body[data-phase="finished"] .stage-caption {
     animation-name: blessing-soft-fade;
   }
 }
+
+/* ==========================================================================
+   圣诞礼盒开场（替代原来的许愿输入）
+   ========================================================================== */
+
+.wish-dock.gift-dock {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.gift-dock .wish-halo {
+  right: 11%;
+  bottom: 8px;
+  left: 11%;
+  height: 104px;
+  background: radial-gradient(
+    ellipse,
+    rgba(255, 190, 94, 0.3),
+    rgba(147, 91, 209, 0.1) 45%,
+    transparent 72%
+  );
+  filter: blur(20px);
+}
+
+/* 开场礼盒在阶段提示上方留出完整高度，开盖时也不会互相遮挡。 */
+body[data-phase="wish"] .stage-caption,
+body.gift-opening .stage-caption {
+  bottom: calc(300px + env(safe-area-inset-bottom));
+}
+
+.stage-caption {
+  transition:
+    opacity 500ms ease,
+    color 500ms ease,
+    border-color 500ms ease,
+    bottom 600ms var(--ease-soft);
+}
+
+.gift-box {
+  position: relative;
+  display: block;
+  width: 240px;
+  height: 236px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--gold);
+  background: transparent;
+  cursor: pointer;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  filter: drop-shadow(0 22px 28px rgba(0, 0, 0, 0.42));
+  transition:
+    transform 260ms var(--ease-out-expo),
+    filter 260ms ease;
+}
+
+.gift-box::before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  z-index: -1;
+  width: 246px;
+  height: 172px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 211, 126, 0.17),
+    rgba(154, 99, 255, 0.08) 48%,
+    transparent 70%
+  );
+  filter: blur(8px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.gift-box::after {
+  content: "";
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  width: 222px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 182, 82, 0.24), transparent 70%);
+  filter: blur(13px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.gift-box:hover:not(:disabled) {
+  filter: drop-shadow(0 26px 32px rgba(0, 0, 0, 0.48)) brightness(1.06);
+  transform: translateY(-3px);
+}
+
+.gift-box:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.gift-box:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 8px;
+  border-radius: 32px;
+}
+
+.gift-box:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.gift-base {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  z-index: 2;
+  width: 148px;
+  height: 108px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 225, 163, 0.27);
+  border-radius: 8px 8px 13px 13px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.08), transparent 24%, transparent 76%, rgba(0, 0, 0, 0.2)),
+    linear-gradient(180deg, #a42a48 0%, #76172f 52%, #4c0a1e 100%);
+  box-shadow:
+    0 18px 34px rgba(0, 0, 0, 0.46),
+    0 0 28px rgba(255, 170, 82, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -18px 26px rgba(24, 2, 10, 0.36);
+  transform: translateX(-50%);
+  transition: filter 450ms ease;
+}
+
+.gift-base::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background:
+    linear-gradient(118deg, transparent 20%, rgba(255, 242, 205, 0.13) 48%, transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 34%);
+  pointer-events: none;
+}
+
+.gift-base::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  height: 5px;
+  background: linear-gradient(90deg, #d39a3c, #ffeab2 32%, #b77a29 68%, #e6b456);
+  box-shadow: 0 0 12px rgba(255, 220, 142, 0.3);
+  pointer-events: none;
+}
+
+.gift-ribbon {
+  position: absolute;
+  z-index: 2;
+  background: linear-gradient(
+    90deg,
+    #9f6020,
+    #e8b453 26%,
+    #fff0bd 50%,
+    #d89b36 74%,
+    #8d5017
+  );
+  box-shadow:
+    0 0 12px rgba(255, 205, 115, 0.16),
+    inset 0 0 0 1px rgba(94, 52, 13, 0.25);
+  pointer-events: none;
+}
+
+.gift-ribbon.is-vertical {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 18px;
+  transform: translateX(-50%);
+}
+
+.gift-ribbon.is-horizontal {
+  top: 32px;
+  right: 0;
+  left: 0;
+  height: 16px;
+}
+
+.gift-shine {
+  position: absolute;
+  top: -28%;
+  left: -72%;
+  z-index: 5;
+  width: 20%;
+  height: 160%;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 218, 0.36), transparent);
+  transform: rotate(18deg);
+  animation: gift-sheen 5.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.gift-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 50% 30%,
+    rgba(255, 249, 214, 0.92),
+    rgba(255, 183, 83, 0.5) 27%,
+    transparent 66%
+  );
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.gift-label {
+  position: absolute;
+  right: 0;
+  bottom: 9px;
+  left: 0;
+  z-index: 5;
+  color: rgba(255, 240, 197, 0.76);
+  font-family: var(--font-display);
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.23em;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(49, 8, 18, 0.8);
+  pointer-events: none;
+}
+
+.gift-lid {
+  position: absolute;
+  bottom: 148px;
+  left: 50%;
+  z-index: 3;
+  width: 164px;
+  height: 34px;
+  border: 1px solid rgba(255, 226, 163, 0.34);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13), transparent 34%),
+    linear-gradient(180deg, #bc3857, #821d39 72%, #5c1028);
+  box-shadow:
+    0 7px 15px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -8px 13px rgba(50, 5, 18, 0.26);
+  transform: translateX(-50%);
+  transform-origin: 12% 100%;
+  transition:
+    transform 900ms var(--ease-soft),
+    filter 500ms ease;
+}
+
+.gift-lid::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  z-index: 2;
+  width: 16px;
+  background: linear-gradient(90deg, #9f6020, #efc269 35%, #ffe9a9 52%, #b67726 78%, #8d5017);
+  box-shadow: 0 0 10px rgba(255, 205, 115, 0.16);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.gift-lid-ribbon {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: 11px;
+  background: linear-gradient(180deg, #fff0bd, #d99a37 54%, #9f6020);
+  box-shadow: 0 0 10px rgba(255, 205, 115, 0.16);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.gift-bow {
+  position: absolute;
+  top: -33px;
+  left: 50%;
+  z-index: 5;
+  width: 94px;
+  height: 46px;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 4px 7px rgba(28, 3, 12, 0.34));
+  pointer-events: none;
+}
+
+.gift-bow-loop {
+  position: absolute;
+  top: 6px;
+  width: 42px;
+  height: 27px;
+  border: 5px solid #f0c36a;
+  border-radius: 60% 40% 50% 50% / 58% 58% 42% 42%;
+  background: radial-gradient(
+    ellipse at 40% 30%,
+    rgba(255, 244, 194, 0.42),
+    rgba(221, 154, 54, 0.24) 56%,
+    rgba(127, 72, 18, 0.2)
+  );
+  box-shadow:
+    inset 0 0 8px rgba(255, 243, 181, 0.32),
+    0 0 14px rgba(255, 195, 92, 0.16);
+}
+
+.gift-bow-loop.is-left {
+  left: 1px;
+  transform: rotate(-20deg);
+}
+
+.gift-bow-loop.is-right {
+  right: 1px;
+  transform: rotate(20deg);
+}
+
+.gift-bow-knot {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #fff7d5, #efbf5c 55%, #a7661d);
+  box-shadow: 0 0 13px rgba(255, 208, 110, 0.48);
+  transform: translateX(-50%);
+}
+
+.gift-bow::before,
+.gift-bow::after {
+  content: "";
+  position: absolute;
+  top: 25px;
+  z-index: -1;
+  width: 16px;
+  height: 24px;
+  background: linear-gradient(180deg, #efc269, #a96b27);
+  clip-path: polygon(0 0, 100% 0, 82% 100%, 50% 76%, 18% 100%);
+  opacity: 0.9;
+}
+
+.gift-bow::before {
+  left: 23px;
+  transform: rotate(12deg);
+}
+
+.gift-bow::after {
+  right: 23px;
+  transform: rotate(-12deg);
+}
+
+.gift-star {
+  position: absolute;
+  bottom: 78px;
+  left: 50%;
+  z-index: 6;
+  color: #fff3c3;
+  font-family: var(--font-display);
+  font-size: 26px;
+  line-height: 1;
+  opacity: 0;
+  text-shadow:
+    0 0 10px #ffd47a,
+    0 0 30px rgba(255, 187, 80, 0.8);
+  transform: translate(-50%, 0) scale(0.4);
+  pointer-events: none;
+}
+
+.gift-sparkles {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.gift-sparkle {
+  position: absolute;
+  color: var(--gold-bright);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-style: normal;
+  opacity: 0.5;
+  text-shadow: 0 0 10px rgba(255, 214, 125, 0.8);
+  animation: gift-sparkle-breathe 4s ease-in-out infinite;
+}
+
+.gift-sparkle.is-one {
+  top: 36px;
+  left: 4px;
+  font-size: 14px;
+  animation-delay: -1.2s;
+}
+
+.gift-sparkle.is-two {
+  top: 8px;
+  right: 12px;
+  color: #b8e7ff;
+  font-size: 10px;
+  animation-delay: -2.4s;
+}
+
+.gift-sparkle.is-three {
+  top: 119px;
+  right: -2px;
+  color: #ffb6c8;
+  font-size: 13px;
+  animation-delay: -0.7s;
+}
+
+.gift-sparkle.is-four {
+  top: 88px;
+  left: 8px;
+  font-size: 22px;
+  animation-delay: -1.8s;
+}
+
+.gift-hint {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  z-index: 8;
+  display: inline-block;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 221, 151, 0.28);
+  border-radius: 999px;
+  color: rgba(255, 235, 189, 0.92);
+  background: rgba(5, 10, 26, 0.58);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 247, 224, 0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: gift-hint-breathe 3.2s ease-in-out infinite;
+  transition: opacity 300ms ease;
+}
+
+.gift-box.is-open .gift-lid {
+  filter: brightness(1.12);
+  transform: translateX(-50%) translate(-27px, -43px) rotate(-22deg);
+}
+
+.gift-box.is-open .gift-base {
+  filter: brightness(1.15);
+}
+
+.gift-box.is-open .gift-glow {
+  animation: gift-glow-bloom 1.25s ease-out forwards;
+}
+
+.gift-box.is-open .gift-star {
+  animation: gift-star-rise 1.05s var(--ease-soft) forwards;
+}
+
+.gift-box.is-open .gift-hint {
+  opacity: 0;
+}
+
+@keyframes gift-sheen {
+  0%, 42% { opacity: 0; transform: translateX(0) rotate(18deg); }
+  56% { opacity: 0.65; }
+  78%, 100% { opacity: 0; transform: translateX(470%) rotate(18deg); }
+}
+
+@keyframes gift-sparkle-breathe {
+  0%, 100% { opacity: 0.28; transform: scale(0.82) translateY(0); }
+  50% { opacity: 0.94; transform: scale(1.12) translateY(-6px); }
+}
+
+@keyframes gift-hint-breathe {
+  0%, 100% { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 247, 224, 0.08); }
+  50% { box-shadow: 0 10px 26px rgba(255, 184, 79, 0.1), 0 0 18px rgba(255, 199, 100, 0.1), inset 0 1px 0 rgba(255, 247, 224, 0.12); }
+}
+
+@keyframes gift-glow-bloom {
+  0% { opacity: 0; transform: scale(0.72); }
+  28% { opacity: 0.9; }
+  100% { opacity: 0.42; transform: scale(1.15); }
+}
+
+@keyframes gift-star-rise {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.25) rotate(0deg); }
+  16% { opacity: 1; }
+  72% { opacity: 0.9; transform: translate(-50%, -108px) scale(1.06) rotate(132deg); }
+  100% { opacity: 0; transform: translate(-50%, -168px) scale(1.4) rotate(210deg); }
+}
+
+@media (max-width: 760px) {
+  .wish-dock.gift-dock {
+    width: calc(100vw - 24px);
+    bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .gift-box {
+    height: 218px;
+  }
+
+  .gift-base {
+    bottom: 38px;
+    width: 138px;
+    height: 100px;
+  }
+
+  .gift-lid {
+    bottom: 136px;
+    width: 154px;
+    height: 32px;
+  }
+
+  .gift-ribbon.is-horizontal {
+    top: 30px;
+    height: 15px;
+  }
+
+  .gift-lid-ribbon {
+    height: 10px;
+  }
+
+  .gift-bow {
+    top: -30px;
+    width: 88px;
+    height: 42px;
+  }
+
+  .gift-bow-loop {
+    width: 38px;
+    height: 24px;
+    border-width: 4px;
+  }
+
+  .gift-bow-knot {
+    top: 12px;
+    width: 16px;
+    height: 16px;
+  }
+
+  .gift-bow::before,
+  .gift-bow::after {
+    top: 22px;
+    width: 14px;
+    height: 21px;
+  }
+
+  .gift-bow::before {
+    left: 21px;
+  }
+
+  .gift-bow::after {
+    right: 21px;
+  }
+
+  .gift-sparkle.is-one {
+    top: 31px;
+    left: 2px;
+  }
+
+  .gift-sparkle.is-two {
+    top: 7px;
+    right: 10px;
+  }
+
+  .gift-sparkle.is-three {
+    top: 108px;
+    right: -2px;
+  }
+
+  .gift-sparkle.is-four {
+    top: 80px;
+    left: 6px;
+  }
+
+  .gift-hint {
+    padding: 5px 12px;
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+  }
+
+  body[data-phase="wish"] .stage-caption,
+  body.gift-opening .stage-caption {
+    bottom: calc(280px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-height: 650px) and (orientation: landscape) {
+  .wish-dock.gift-dock {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .gift-box {
+    height: 188px;
+  }
+
+  .gift-base {
+    bottom: 30px;
+    width: 124px;
+    height: 88px;
+  }
+
+  .gift-lid {
+    bottom: 114px;
+    width: 138px;
+    height: 28px;
+  }
+
+  .gift-ribbon.is-horizontal {
+    top: 26px;
+    height: 13px;
+  }
+
+  .gift-bow {
+    top: -27px;
+    width: 80px;
+    height: 38px;
+  }
+
+  .gift-bow-loop {
+    width: 34px;
+    height: 21px;
+    border-width: 4px;
+  }
+
+  .gift-bow-knot {
+    top: 10px;
+    width: 15px;
+    height: 15px;
+  }
+
+  .gift-bow::before,
+  .gift-bow::after {
+    top: 19px;
+    width: 13px;
+    height: 18px;
+  }
+
+  .gift-bow::before {
+    left: 19px;
+  }
+
+  .gift-bow::after {
+    right: 19px;
+  }
+
+  .gift-star {
+    bottom: 58px;
+    font-size: 22px;
+  }
+
+  .gift-sparkle.is-four {
+    top: 68px;
+  }
+
+  .gift-sparkle.is-three {
+    top: 92px;
+  }
+
+  .gift-hint {
+    font-size: 9px;
+    padding: 4px 11px;
+  }
+
+  body[data-phase="wish"] .stage-caption,
+  body.gift-opening .stage-caption {
+    bottom: calc(196px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gift-box,
+  .gift-box::before,
+  .gift-box::after,
+  .gift-box * {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .gift-box.is-open .gift-glow {
+    opacity: 0.45;
+  }
+
+  .gift-box.is-open .gift-star {
+    opacity: 0;
+  }
+}
+
+/* 3D 模式下礼盒由 Three.js 绘制，DOM 只保留可点击/可聚焦的提示条。 */
+body.scene-3d .wish-dock.gift-dock {
+  width: min(420px, calc(100vw - 32px));
+}
+
+body.scene-3d .gift-box {
+  width: 100%;
+  height: 46px;
+  filter: none;
+}
+
+body.scene-3d .gift-box:hover:not(:disabled),
+body.scene-3d .gift-box:active:not(:disabled) {
+  filter: none;
+  transform: none;
+}
+
+body.scene-3d .gift-box::before,
+body.scene-3d .gift-box::after,
+body.scene-3d .gift-base,
+body.scene-3d .gift-lid,
+body.scene-3d .gift-sparkles,
+body.scene-3d .gift-star {
+  display: none;
+}
+
+body.scene-3d .gift-hint {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: inline-block;
+  width: max-content;
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+/* 3D 礼盒占据画面下半部，开场字幕按视口高度抬高，避免压在盒盖和蝴蝶结上。 */
+body.scene-3d[data-phase="wish"] .stage-caption,
+body.scene-3d.gift-opening .stage-caption {
+  bottom: calc(36vh + 18px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 760px) {
+  body.scene-3d .wish-dock.gift-dock {
+    width: calc(100vw - 24px);
+  }
+
+  body.scene-3d[data-phase="wish"] .stage-caption,
+  body.scene-3d.gift-opening .stage-caption {
+    bottom: calc(34vh + 6px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-height: 650px) and (orientation: landscape) {
+  body.scene-3d[data-phase="wish"] .stage-caption,
+  body.scene-3d.gift-opening .stage-caption {
+    bottom: calc(46vh + 12px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 2D 降级模式：把旧版偏大的金色礼盒收小，并把粗金带换成细奶油缎带。 */
+body.fallback-mode .gift-box {
+  transform: scale(0.66);
+  transform-origin: 50% 92%;
+}
+
+body.fallback-mode .gift-box:hover:not(:disabled) {
+  transform: translateY(-2px) scale(0.66);
+}
+
+body.fallback-mode .gift-box:active:not(:disabled) {
+  transform: translateY(0) scale(0.64);
+}
+
+body.fallback-mode .gift-base {
+  bottom: 36px;
+  width: 124px;
+  height: 112px;
+  border-radius: 10px;
+}
+
+body.fallback-mode .gift-lid {
+  bottom: 140px;
+  width: 142px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+body.fallback-mode .gift-base::after {
+  height: 3px;
+  background: linear-gradient(90deg, #b99663, #f7e4c4 50%, #b99663);
+  box-shadow: 0 0 8px rgba(255, 231, 194, 0.24);
+}
+
+body.fallback-mode .gift-ribbon {
+  background: linear-gradient(90deg, #b99663, #f7e4c4 50%, #b99663);
+  box-shadow:
+    0 0 8px rgba(255, 229, 189, 0.18),
+    inset 0 0 0 1px rgba(92, 62, 31, 0.2);
+}
+
+body.fallback-mode .gift-ribbon.is-vertical {
+  width: 8px;
+}
+
+body.fallback-mode .gift-ribbon.is-horizontal {
+  top: 26px;
+  height: 7px;
+}
+
+body.fallback-mode .gift-lid::after {
+  width: 8px;
+  background: linear-gradient(180deg, #f7e4c4, #c8a16b);
+}
+
+body.fallback-mode .gift-lid-ribbon {
+  height: 5px;
+  background: linear-gradient(180deg, #f7e4c4, #c8a16b);
+}
+
+body.fallback-mode .gift-bow {
+  top: -27px;
+  width: 84px;
+  height: 40px;
+}
+
+body.fallback-mode .gift-bow-loop {
+  width: 36px;
+  height: 23px;
+  border-width: 4px;
+  border-color: #f0d9b4;
+  background: radial-gradient(
+    ellipse at 42% 30%,
+    rgba(255, 247, 229, 0.6),
+    rgba(232, 205, 165, 0.32) 58%,
+    rgba(127, 92, 48, 0.16)
+  );
+  box-shadow:
+    inset 0 0 6px rgba(255, 245, 220, 0.34),
+    0 0 10px rgba(255, 226, 180, 0.16);
+}
+
+body.fallback-mode .gift-bow-knot {
+  top: 10px;
+  width: 15px;
+  height: 15px;
+  background: radial-gradient(circle at 35% 28%, #fff9e9, #efd8b1 55%, #b58a52);
+  box-shadow: 0 0 10px rgba(255, 231, 195, 0.34);
+}
+
+body.fallback-mode .gift-bow::before,
+body.fallback-mode .gift-bow::after {
+  top: 19px;
+  width: 13px;
+  height: 20px;
+  background: linear-gradient(180deg, #f4e2c3, #c39a61);
+}
+
+body.fallback-mode .gift-star {
+  bottom: 70px;
+  font-size: 20px;
+}
+
+body.fallback-mode .gift-hint {
+  transform: translateX(-50%) scale(1.35);
+  transform-origin: 50% 100%;
+}
