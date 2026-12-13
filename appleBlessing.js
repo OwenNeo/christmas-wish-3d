@@ -7,8 +7,8 @@
  * 说明：
  * - 这里只负责弹窗、提示和祝福按钮，不关心 3D 还是 2D；
  * - 苹果的命中检测、发光效果由 main.js / fallback2d.js 各自实现；
- * - 心愿内容来自云端共享邮箱，未配置云端时退回 wishMailbox.js 的内置示例；
- *   两种来源都不包含任何身份信息；
+ * - 心愿内容来自云端共享邮箱；未配置云端时没有可展示的他人心愿；
+ *   云端心愿不包含任何身份信息；
  * - 祝福次数保存在本地，测试阶段暂不限制，上线时可统一启用每人 5 次。
  */
 
@@ -17,7 +17,7 @@ import {
   canSendAppleBlessing,
   recordAppleBlessing,
   initPanelSkies,
-} from './wishMailbox.js?v=20261213-15';
+} from './wishMailbox.js?v=20261213-16';
 
 const HINT_DURATION = 3000;
 const CLOSE_DELAY = 180;

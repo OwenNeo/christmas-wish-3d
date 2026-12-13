@@ -4,7 +4,7 @@
  * 说明：
  * - 许愿文本保存在当前浏览器的 localStorage 中，用来实现“每个浏览器只能点亮一次”。
  * - 配置了 cloudConfig.js 后，心愿会匿名同步到 Supabase，所有访客共享同一个邮箱；
- *   没有配置或网络不可用时，自动退回“内置示例 + 本机心愿”的本地模式。
+ *   没有配置或网络不可用时，只显示本机保存的心愿和缓存内容。
  * - 邮箱只展示心愿内容，不显示名字、账号或时间；自己的心愿会高亮。
  * - 这个文件同时被 main.js（3D）与 fallback2d.js（2D）引用，保证两种模式行为一致。
  */
@@ -16,7 +16,7 @@ import {
   refreshCloudWishes,
   publishCloudWish,
   createCloudId,
-} from './cloudMailbox.js?v=20261213-3';
+} from './cloudMailbox.js?v=20261213-4';
 
 /** 本地存储键：只保存一条当前用户的心愿。 */
 const STORAGE_KEY = 'xmas-wish-mailbox-v1';
@@ -37,27 +37,6 @@ const APPLE_BLESSING_LIMIT_ENABLED = false;
 /** 心愿最多 30 个字符，与输入框限制保持一致。 */
 const MAX_WISH_CHARS = 30;
 
-/**
- * 示例心愿。
- * 这些是“别人希望自己得到什么”的具体愿望，不是祝福别人的话。
- * 尽量不用“希望”“想要”这类模板开头，写得更像真人随手记下的小目标。
- * 邮箱只展示心愿内容本身，不显示任何名字或时间。
- */
-const SAMPLE_WISHES = [
-  '今年一定要抢到那张前排的演唱会门票。',
-  '攒够年假，去北海道看一次雪。',
-  '换工作以后，最好别再天天加班了。',
-  '给妈妈买一件不便宜的大衣。',
-  '把拖了两年的驾照考下来。',
-  '明年搬进有落地窗的小房子。',
-  '养一只橘猫，名字都想好了。',
-  '和喜欢的人一起去看跨年烟花。',
-  '把牙套摘掉，拍一张不用抿嘴的照片。',
-  '学会游泳，别再怕水了。',
-  '给爸爸换一台不卡的手机。',
-  '存够钱，带全家去一次海边。',
-];
-
 /** 每封心愿卡片的点缀色，保持低饱和，避免和树上的彩灯抢画面。 */
 const MAIL_ACCENTS = ['#ffd98c', '#9fe8ff', '#ffb3c7', '#c3b5ff', '#a8f0c6', '#ffc09f'];
 
@@ -74,7 +53,12 @@ let cloudRefreshPromise = null;
  * 与页面输入框的限制逻辑一致，避免保存时把 emoji 截成半个。
  */
 function limitText(text) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  // 去掉句末的中文句号，邮箱里的心愿读起来更干净；英文句点保留。
+  const clean = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[。．]$/, '')
+    .trim();
   if (!clean) return '';
   try {
     if (typeof Intl !== 'undefined' && Intl.Segmenter) {
@@ -246,8 +230,8 @@ function updateCloudNote() {
 
 /**
  * 随机取一封“别人的心愿”给苹果互动使用。
- * 有云端真实心愿时优先使用真实心愿，不足时退回内置示例；
- * 不返回当前用户自己的心愿，excludeText 用于避免连续两次看到同一封。
+ * 只从云端真实心愿里选；不返回当前用户自己的心愿，
+ * excludeText 用于避免连续两次看到同一封。
  */
 export function getRandomOtherWish(excludeText = '') {
   const own = getSavedWish();
@@ -260,17 +244,8 @@ export function getRandomOtherWish(excludeText = '') {
       return true;
     });
 
-  if (cloudPool.length) {
-    return cloudPool[Math.floor(Math.random() * cloudPool.length)] || '';
-  }
-
-  const pool = SAMPLE_WISHES.filter((wish) => {
-    if (wish === excludeText) return false;
-    if (own && wish === own.text) return false;
-    return true;
-  });
-  const source = pool.length ? pool : SAMPLE_WISHES;
-  return source[Math.floor(Math.random() * source.length)] || '';
+  if (!cloudPool.length) return '';
+  return cloudPool[Math.floor(Math.random() * cloudPool.length)] || '';
 }
 
 /** 读取当前浏览器已经送出的苹果祝福次数。 */
@@ -307,9 +282,8 @@ export function recordAppleBlessing() {
 }
 
 /**
- * 计算邮箱里实际会展示的内容：
- * 自己的心愿 + 云端真实心愿 + 12 条内置示例。
- * 示例固定保留，真实心愿越多，总数越多，不会被示例数量吃掉。
+ * 计算邮箱里实际会展示的内容：自己的心愿 + 云端真实心愿。
+ * 邮箱现在只展示云端真实数据，不再混入本地示例。
  */
 function buildMailboxEntries() {
   const own = getSavedWish();
@@ -322,21 +296,13 @@ function buildMailboxEntries() {
     cloud.push(wish);
   }
 
-  // 示例固定保留在真实心愿之后；与真实心愿重复的示例会自动跳过。
-  const samples = [];
-  for (const wish of SAMPLE_WISHES) {
-    if (seen.has(wish)) continue;
-    seen.add(wish);
-    samples.push(wish);
-  }
-
-  return { own, cloud, samples };
+  return { own, cloud };
 }
 
-/** 当前邮箱总封数 = 自己的心愿 + 云端真实心愿 + 内置示例。 */
+/** 当前邮箱总封数 = 自己的心愿 + 云端真实心愿。 */
 function getTotalCount() {
-  const { own, cloud, samples } = buildMailboxEntries();
-  return cloud.length + samples.length + (own ? 1 : 0);
+  const { own, cloud } = buildMailboxEntries();
+  return cloud.length + (own ? 1 : 0);
 }
 
 /** 更新顶栏邮箱按钮上的数字。 */
@@ -391,8 +357,8 @@ export function initPanelSkies() {
   });
 }
 
-/** 创建一封示例心愿卡片，只展示心愿内容。 */
-function createSampleCard(wish, index) {
+/** 创建一封云端心愿卡片，只展示心愿内容。 */
+function createWishCard(wish, index) {
   const card = document.createElement('article');
   card.className = 'mail-card';
   card.setAttribute('role', 'listitem');
@@ -428,19 +394,14 @@ function renderList() {
   const list = elements.list;
   list.textContent = '';
 
-  const { own, cloud, samples } = buildMailboxEntries();
+  const { own, cloud } = buildMailboxEntries();
 
   // 自己的心愿永远置顶并保持金色高亮。
   if (own) list.appendChild(createOwnCard(own));
 
   // 云端真实心愿按投递时间倒序展示，不显示任何身份或时间。
   cloud.forEach((wish, index) => {
-    list.appendChild(createSampleCard(wish.text, index));
-  });
-
-  // 内置示例固定在真实心愿之后，保证邮箱不会太空。
-  samples.forEach((wish, index) => {
-    list.appendChild(createSampleCard(wish, cloud.length + index));
+    list.appendChild(createWishCard(wish.text, index));
   });
 
   if (elements.total) {

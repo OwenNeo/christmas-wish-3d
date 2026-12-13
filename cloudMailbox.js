@@ -6,7 +6,7 @@
  *
  * 设计原则：
  * - 未配置 cloudConfig.js 时完全静默，所有函数都按“没有云端”处理；
- * - 任何网络错误都不会抛到页面主流程，邮箱自动退回内置示例；
+ * - 任何网络错误都不会抛到页面主流程，邮箱自动退回本机心愿和缓存；
  * - 只读写心愿文本、创建时间和随机 UUID，不保存名字、账号或设备信息；
  * - 同一封心愿用本地生成的 UUID 作为主键，失败重试不会重复插入。
  */
@@ -65,7 +65,10 @@ async function fetchWithTimeout(url, options = {}) {
 /** 把 PostgREST 返回的一行整理成页面使用的格式。 */
 function normalizeWish(row) {
   if (!row || typeof row !== 'object') return null;
-  const text = String(row.text || '').replace(/\s+/g, ' ').trim();
+  let text = String(row.text || '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  // 云端旧数据可能带句末句号，展示前统一去掉；英文句点保留。
+  text = text.replace(/[。．]$/, '').trim();
   if (!text) return null;
   return {
     id: String(row.id || ''),
@@ -196,8 +199,12 @@ export function createCloudId() {
 export async function publishCloudWish(text, cloudId) {
   if (!isCloudConfigured()) return { ok: false, id: '', skipped: true };
 
-  // 本地输入框已经按 30 个字素裁剪；这里只清理空白，避免把 emoji 截断。
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  // 本地输入框已经按 30 个字素裁剪；这里清理空白并去掉句末中文句号。
+  const clean = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[。．]$/, '')
+    .trim();
   if (!clean) return { ok: false, id: '', skipped: true };
 
   const id = cloudId || createUuid();
