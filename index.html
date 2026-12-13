@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#050817" />
-  <meta name="description" content="写下你的圣诞祝福，让心愿化作彩灯，点亮一棵在星河中生长的 3D 圣诞树。" />
+  <meta name="description" content="写下你的圣诞心愿，让心愿化作彩灯，点亮一棵在星河中生长的 3D 圣诞树。" />
   <title>星河圣诞树 · 把心愿挂上圣诞树</title>
 
   <!-- 内联 favicon，避免浏览器额外请求 favicon.ico 造成 404 -->
@@ -21,9 +21,53 @@
   </script>
 
   <!-- 版本查询串用于避免浏览器继续使用旧版样式或脚本缓存 -->
-  <link rel="stylesheet" href="./style.css?v=20261211-8" />
+  <link rel="stylesheet" href="./style.css?v=20261213-13" />
 </head>
 <body>
+  <!-- 邮箱装饰图案的矢量符号：戴圣诞帽的小熊、礼物盒、拐杖糖。 -->
+  <svg class="doodle-symbols" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="doodle-bear" viewBox="0 0 64 64">
+        <circle cx="16" cy="31" r="9" fill="#b9784e" />
+        <circle cx="48" cy="31" r="9" fill="#b9784e" />
+        <circle cx="16" cy="31" r="5" fill="#e7ad81" />
+        <circle cx="48" cy="31" r="5" fill="#e7ad81" />
+        <ellipse cx="32" cy="41" rx="19" ry="17" fill="#c98b5e" />
+        <ellipse cx="32" cy="46.5" rx="11" ry="8" fill="#f3d3ae" />
+        <circle cx="24.5" cy="38" r="2.3" fill="#3a2418" />
+        <circle cx="39.5" cy="38" r="2.3" fill="#3a2418" />
+        <circle cx="25.2" cy="37.2" r="0.8" fill="#fff" />
+        <circle cx="40.2" cy="37.2" r="0.8" fill="#fff" />
+        <path d="M29.3 43.4h5.4c1 0 1.6.9 1.1 1.8l-1.7 3c-.5.9-1.7.9-2.2 0l-1.7-3c-.5-.9.1-1.8 1.1-1.8Z" fill="#3a2217" />
+        <path d="M32 48.3v1.8c-1.5 0-2.7.8-3.1 1.9M32 50.1c1.5 0 2.7.8 3.1 1.9" fill="none" stroke="#6f4630" stroke-width="1.2" stroke-linecap="round" />
+        <ellipse cx="19.5" cy="44.5" rx="3.4" ry="2" fill="#ef8b90" opacity=".55" />
+        <ellipse cx="44.5" cy="44.5" rx="3.4" ry="2" fill="#ef8b90" opacity=".55" />
+        <path d="M12 31C14 17 22 9 32 9c9 0 15 5 18 13-5-3-10-2-14 2-5 5-12 7-19 7h-5Z" fill="#d83b4e" />
+        <path d="M32 9c9 0 15 5 18 13-4-2-8-2-11 0-3 2-5 4-6 7-2-7 0-14 0-14Z" fill="#ee5b6b" opacity=".75" />
+        <circle cx="51" cy="23" r="5" fill="#fff4e6" />
+        <rect x="9" y="28" width="41" height="7" rx="3.5" fill="#fff4e6" />
+        <path d="M18 21c5-4 10-5 15-4" fill="none" stroke="#ff8b95" stroke-width="1.4" stroke-linecap="round" opacity=".7" />
+      </symbol>
+      <symbol id="doodle-gift" viewBox="0 0 64 64">
+        <rect x="18" y="29" width="30" height="25" rx="4" fill="#c53f56" />
+        <rect x="14" y="21" width="38" height="10" rx="3" fill="#e05568" />
+        <rect x="29" y="21" width="6" height="33" fill="#ffd98c" />
+        <rect x="14" y="24" width="38" height="3" fill="#ffe6ad" opacity=".55" />
+        <path d="M31 21c-8-2-12-7-8-11 3-3 7 0 8 6Z" fill="#ffd98c" />
+        <path d="M33 21c8-2 12-7 8-11-3-3-7 0-8 6Z" fill="#ffd98c" />
+        <circle cx="32" cy="20" r="3.2" fill="#ffe9b0" />
+        <path d="M49 12l1.2 3.6 3.6 1.2-3.6 1.2L49 21.6l-1.2-3.6-3.6-1.2 3.6-1.2Z" fill="#fff3cf" opacity=".9" />
+      </symbol>
+      <symbol id="doodle-cane" viewBox="0 0 64 64">
+        <path d="M24 56V30a11 11 0 0 1 22 0v3" fill="none" stroke="#fff4e6" stroke-width="11" stroke-linecap="round" />
+        <path d="M24 56V30a11 11 0 0 1 22 0v3" fill="none" stroke="#d83b4e" stroke-width="11" stroke-linecap="round" stroke-dasharray="6 7" />
+        <path d="M24 56V30a11 11 0 0 1 22 0v3" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity=".4" transform="translate(-2 -1)" />
+        <path d="M39 47c4-3 9-2 11 2-4 2-8 1-11-2Z" fill="#57b978" />
+        <circle cx="47" cy="49" r="2" fill="#e23e52" />
+      </symbol>
+    </defs>
+  </svg>
+
   <!-- 3D 画布层 -->
   <div class="scene-shell">
     <canvas id="scene-canvas" aria-label="星河中的 3D 圣诞树"></canvas>
@@ -39,6 +83,15 @@
         <p>CHRISTMAS WISH</p>
         <h1>星河圣诞树</h1>
       </div>
+      <!-- 心愿邮箱入口：紧挨品牌名，点开后匿名展示所有人的心愿。 -->
+      <button id="mailbox-btn" class="mailbox-btn" type="button" aria-haspopup="dialog" aria-controls="mailbox-modal">
+        <svg class="mailbox-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3.2" y="6.2" width="17.6" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4" />
+          <path d="M4.4 7.6 12 13l7.6-5.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="mailbox-label">心愿邮箱</span>
+        <span id="mailbox-count" class="mailbox-count">0</span>
+      </button>
     </div>
   </header>
 
@@ -72,8 +125,8 @@
             id="wish-input"
             class="wish-input"
             rows="1"
-            placeholder="写下你的圣诞祝福…"
-            aria-label="写下你的圣诞祝福，最多 30 个字符"
+            placeholder="写下你的圣诞心愿…"
+            aria-label="写下你的圣诞心愿，最多 30 个字符"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -86,11 +139,70 @@
 
         <div class="wish-foot">
           <span>Enter 送出 · Shift + Enter 换行</span>
-          <span id="input-hint">最多 30 个字符</span>
+          <span id="input-hint">最多 30 字 · 会展示在心愿邮箱</span>
         </div>
       </form>
     </div>
+
+    <!-- 二次进入且已经保存过心愿时，用这个按钮手动点亮，而不是自动开始。 -->
+    <div id="wish-restore" class="wish-restore" hidden>
+      <p class="wish-restore-note">你的心愿已保存在邮箱</p>
+      <button id="wish-restore-btn" class="light-btn wish-restore-btn" type="button">
+        <span>点亮</span>
+        <i aria-hidden="true">✦</i>
+      </button>
+    </div>
   </main>
+
+  <!-- 心愿邮箱弹窗：匿名展示所有被点亮的心愿，自己的心愿会高亮。 -->
+  <div id="mailbox-modal" class="mailbox-modal" hidden>
+    <div class="mailbox-backdrop" data-mailbox-close></div>
+    <section class="mailbox-panel" role="dialog" aria-modal="true" aria-labelledby="mailbox-title">
+      <div class="panel-sky" aria-hidden="true"></div>
+      <div class="mailbox-doodles" aria-hidden="true">
+        <svg class="mailbox-doodle is-soft doodle-bear-soft" viewBox="0 0 64 64"><use href="#doodle-bear"></use></svg>
+        <svg class="mailbox-doodle is-soft doodle-gift-soft" viewBox="0 0 64 64"><use href="#doodle-gift"></use></svg>
+        <svg class="mailbox-doodle is-soft doodle-cane-soft" viewBox="0 0 64 64"><use href="#doodle-cane"></use></svg>
+        <svg class="mailbox-doodle is-crisp doodle-bear-crisp" viewBox="0 0 64 64"><use href="#doodle-bear"></use></svg>
+        <svg class="mailbox-doodle is-crisp doodle-gift-crisp" viewBox="0 0 64 64"><use href="#doodle-gift"></use></svg>
+        <svg class="mailbox-doodle is-crisp doodle-cane-crisp" viewBox="0 0 64 64"><use href="#doodle-cane"></use></svg>
+      </div>
+      <header class="mailbox-head">
+        <div class="mailbox-heading">
+          <p>WISH MAILBOX</p>
+          <h2 id="mailbox-title">心愿邮箱</h2>
+        </div>
+        <button id="mailbox-close" class="mailbox-close" type="button" aria-label="关闭心愿邮箱">✕</button>
+      </header>
+      <p class="mailbox-summary">所有心愿都已投递 · 共 <span id="mailbox-total">0</span> 封</p>
+      <div id="mailbox-list" class="mailbox-list" role="list"></div>
+      <div class="mailbox-foot">
+        <span id="mailbox-cloud-note" class="mailbox-foot-note">共享邮箱 · 心愿会匿名同步到云端，所有访客可见</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- 苹果互动弹窗：敲击苹果三次后，随机展示一封邮箱里的心愿。 -->
+  <div id="apple-wish-modal" class="mailbox-modal apple-wish-modal" hidden>
+    <div class="mailbox-backdrop" data-apple-close></div>
+    <section class="mailbox-panel apple-wish-panel" role="dialog" aria-modal="true" aria-labelledby="apple-wish-title">
+      <div class="panel-sky" aria-hidden="true"></div>
+      <p class="apple-wish-kicker">A WISH FROM THE MAILBOX</p>
+      <h2 id="apple-wish-title" class="apple-wish-title">收到一颗心愿</h2>
+      <p id="apple-wish-text" class="apple-wish-text"></p>
+      <p id="apple-wish-status" class="apple-wish-status" aria-live="polite"></p>
+      <button id="apple-wish-bless" class="light-btn apple-wish-btn" type="button">
+        <span id="apple-wish-bless-label">送出祝福</span>
+        <i aria-hidden="true">✦</i>
+      </button>
+    </section>
+  </div>
+
+  <!-- 树点亮后短暂出现的苹果互动提示，3 秒后自动淡出。 -->
+  <div id="apple-hint" class="apple-hint" role="status" aria-live="polite">
+    <span aria-hidden="true">✦</span>
+    <span>敲击三次苹果送出祝福</span>
+  </div>
 
   <!-- 轻提示 -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -118,6 +230,6 @@
       loader.querySelector('span').textContent = '请检查网络连接后刷新页面重试';
     }, 12000);
   </script>
-  <script type="module" src="./main.js?v=20261211-31"></script>
+  <script type="module" src="./main.js?v=20261213-36"></script>
 </body>
 </html>

@@ -2,9 +2,13 @@
  * 星河圣诞树 · 轻量 2D 兼容模式
  * ------------------------------------------------------------
  * 当系统浏览器没有启用 WebGL，或 3D 初始化失败时启用本模块。
- * 它只依赖 Canvas 2D，不加载 Three.js，也不读取或保存用户输入；
- * 许愿文本只用于判断是否为空，提交后立即从输入框清除。
+ * 它只依赖 Canvas 2D，不加载 Three.js；
+ * 心愿文本会保存在当前浏览器的 localStorage 中，用于“只能点亮一次”和心愿邮箱展示。
+ * 配置 cloudConfig.js 后会匿名同步到 Supabase 共享邮箱；未配置时完全留在本机。
  */
+
+import { getSavedWish, saveWish, initMailbox, initRestoreButton } from './wishMailbox.js?v=20261213-14';
+import { initAppleBlessingUI, openAppleWish, showAppleHint } from './appleBlessing.js?v=20261213-11';
 
 const TAU = Math.PI * 2;
 const MAX_WISH_CHARS = 30;
@@ -26,6 +30,7 @@ const state = {
   ornaments: [],
   garland: [],
   ground: [],
+  candyApples: [],
   trail: [],
   orb: null,
   fireworks: [],
@@ -41,6 +46,8 @@ const state = {
   audioCtx: null,
   reduceMotion: false,
   raf: 0,
+  appleTapCounts: new Map(),
+  applePointer: null,
 };
 
 const BLESSINGS = [
@@ -107,6 +114,10 @@ function randomBetween(min, max) {
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
 }
 
 function smoothstep(min, max, value) {
@@ -179,7 +190,7 @@ function prepareDom() {
   dom.wishSubmit.disabled = true;
   dom.charCount.textContent = `0 / ${MAX_WISH_CHARS}`;
   dom.charCount.classList.remove('is-near-limit', 'is-at-limit');
-  dom.inputHint.textContent = `最多 ${MAX_WISH_CHARS} 个字符`;
+  dom.inputHint.textContent = `最多 ${MAX_WISH_CHARS} 字 · 会展示在心愿邮箱`;
   dom.inputHint.classList.remove('is-warning');
   dom.loading.classList.remove('is-error');
   dom.toast.classList.remove('is-visible');
@@ -324,6 +335,9 @@ function buildScene() {
     });
   }
 
+  // 与 3D 版本对应：五颗红色苹果糖挂在金色轨迹的不同高度。
+  state.candyApples = createCandyApples();
+
   // 雪地以树干为圆心分成一圈圈同心环；每环的粒子沿椭圆均匀铺开，
   // 环数固定，越往外环上的粒子越多，远看就是一层层向外扩散的雪光。
   const groundRings = 16;
@@ -343,6 +357,90 @@ function buildScene() {
       });
     }
   }
+}
+
+/**
+ * 构建 2D 苹果糖：预存糖面粒子、木棒、叶子和吊绳的相对坐标，
+ * 绘制时根据树的大小换算成屏幕像素。五个挂点与 3D 模式保持一致。
+ */
+function createCandyApples() {
+  const specs = [
+    { v: 0.17, angleOffset: 0.06, scale: 0.98 },
+    { v: 0.31, angleOffset: -0.08, scale: 0.9 },
+    { v: 0.52, angleOffset: 0.05, scale: 1.04 },
+    { v: 0.59, angleOffset: -0.06, scale: 0.95 },
+    { v: 0.7, angleOffset: -0.06, scale: 0.86 },
+  ];
+
+  return specs.map((spec) => {
+    const angle = spec.v * TAU * 3.15 + 0.65 + spec.angleOffset;
+    const nx = Math.cos(angle) * spec.v * 0.86;
+    const phase = randomBetween(0, TAU);
+    const particles = [];
+    const count = 64;
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+    for (let i = 0; i < count; i += 1) {
+      const sy = 1 - (2 * (i + 0.5)) / count;
+      const ring = Math.sqrt(Math.max(0, 1 - sy * sy));
+      const theta = i * goldenAngle + phase;
+      const profile = 1 - 0.12 * Math.max(0, sy);
+      let dx = Math.cos(theta) * ring * profile;
+      let dy = -sy;
+
+      // 顶部向内收出果窝，和 3D 版本保持同样的苹果轮廓。
+      const topness = smoothstep(0.55, 1, sy);
+      const dimple = topness * Math.pow(1 - Math.min(1, ring * 1.6), 1.5);
+      dy += dimple * 0.3;
+
+      const shade = dx * -0.62 + -dy * 0.42;
+      let color;
+      if (shade > 0.55 && Math.random() < 0.55) {
+        color = '#fff1e8';
+      } else if (shade > 0.05) {
+        color = `hsl(${(352 + randomBetween(-4, 4)).toFixed(0)} ${randomBetween(82, 96).toFixed(0)}% ${randomBetween(50, 64).toFixed(0)}%)`;
+      } else {
+        color = `hsl(${(348 + randomBetween(-4, 4)).toFixed(0)} ${randomBetween(72, 92).toFixed(0)}% ${randomBetween(26, 42).toFixed(0)}%)`;
+      }
+
+      particles.push({
+        dx,
+        dy,
+        color,
+        size: shade > 0.55 ? randomBetween(0.8, 1.5) : randomBetween(0.45, 0.95),
+        alpha: shade > 0.55 ? randomBetween(0.52, 0.74) : randomBetween(0.3, 0.58),
+        phase: randomBetween(0, TAU),
+      });
+    }
+
+    // 木棒：从果窝向上伸出，吊绳系在棒顶。
+    const stick = [];
+    for (let i = 0; i < 8; i += 1) {
+      const t = i / 7;
+      stick.push({
+        dx: Math.sin(t * 2.6) * 0.025,
+        dy: -1.02 - t * 0.55,
+        size: randomBetween(0.7, 1.1),
+        color: i % 2 === 0 ? '#d9a066' : '#8a5732',
+        phase: randomBetween(0, TAU),
+      });
+    }
+
+    const leaf = [];
+    for (let i = 0; i < 14; i += 1) {
+      const u = i / 13;
+      const side = i % 2 === 0 ? 1 : -1;
+      leaf.push({
+        dx: 0.18 + u * 0.62 + side * 0.04,
+        dy: -1.0 - u * 0.34 - Math.sin(u * Math.PI) * 0.16,
+        size: randomBetween(0.6, 1.05),
+        color: i % 3 === 0 ? '#b8f5c9' : '#4fca7f',
+        phase: randomBetween(0, TAU),
+      });
+    }
+
+    return { nx, v: spec.v, scale: spec.scale, phase, particles, stick, leaf };
+  });
 }
 
 function getGeometry() {
@@ -456,18 +554,98 @@ function bindUI() {
   updateCharUI();
 }
 
-function submitWish() {
+/**
+ * 绑定 2D 苹果敲击：短按画布上的苹果，三次后弹出邮箱里的心愿。
+ * 2D 模式没有 OrbitControls，但仍然用位移阈值排除误触。
+ */
+function bindAppleInteraction() {
+  initAppleBlessingUI();
+  const canvas = state.canvas;
+  if (!canvas) return;
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    state.applePointer = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      at: performance.now(),
+    };
+  });
+
+  canvas.addEventListener('pointerup', (event) => {
+    const start = state.applePointer;
+    state.applePointer = null;
+    if (!start || start.id !== event.pointerId) return;
+    if (performance.now() - start.at > 450) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
+    handleAppleTap(event.clientX, event.clientY);
+  });
+
+  canvas.addEventListener('pointercancel', () => {
+    state.applePointer = null;
+  });
+}
+
+/** 找到被敲击的 2D 苹果，累计三次后打开心愿弹窗。 */
+function handleAppleTap(clientX, clientY) {
+  if (state.phase !== 'finished') return;
+
+  let hit = null;
+  state.candyApples.forEach((apple, index) => {
+    if (!apple.screenVisible) return;
+    const distance = Math.hypot(clientX - apple.screenX, clientY - apple.screenY);
+    const hitRadius = Math.max(24, (apple.screenRadius || 8) * 2.4);
+    if (distance <= hitRadius && (!hit || distance < hit.distance)) {
+      hit = { index, distance };
+    }
+  });
+  if (!hit) return;
+
+  const apple = state.candyApples[hit.index];
+  const taps = (state.appleTapCounts.get(hit.index) || 0) + 1;
+  apple.flash = Math.max(apple.flash || 0, 0.22);
+  if (taps < 3) {
+    state.appleTapCounts.set(hit.index, taps);
+    return;
+  }
+
+  state.appleTapCounts.delete(hit.index);
+  openAppleWish({
+    onBless: () => {
+      apple.blessed = true;
+      apple.flash = 1;
+      showToast('祝福已送出，苹果会一直为你亮着', 2400);
+    },
+    onLimit: () => {
+      showToast('每个浏览器最多送出 5 次祝福', 2600);
+    },
+  });
+}
+
+function submitWish(options = {}) {
   if (state.phase !== 'wish') return;
   const text = dom.wishInput.value.trim();
   if (!text) {
-    showToast('先写下一句祝福，再点亮它');
+    showToast('先写下一句心愿，再点亮它');
     dom.inputHint.textContent = '空的心愿无法点亮';
     dom.inputHint.classList.add('is-warning');
     dom.wishInput.focus();
     return;
   }
 
-  // 只读取文本判断是否为空；不记录、不上传，也不把用户文字放进祝福或画布。
+  // 已经保存过心愿时不允许再次提交（正常流程会自动恢复，这里作为兜底）。
+  if (!options.restored && getSavedWish()) {
+    dom.wishInput.disabled = true;
+    dom.wishSubmit.disabled = true;
+    dom.wishDock.classList.add('is-hidden');
+    showToast('每个心愿只能点亮一次，你可以在心愿邮箱里查看它');
+    return;
+  }
+
+  // 首次提交时保存这条唯一的心愿；刷新恢复时沿用原来的投递时间，不重复写入。
+  if (!options.restored) saveWish(text);
+
   state.phase = 'ascending';
   document.body.dataset.phase = 'ascending';
   state.reveal = 0;
@@ -479,13 +657,17 @@ function submitWish() {
   dom.wishSubmit.disabled = true;
   dom.wishInput.disabled = true;
   dom.inputHint.textContent = '心愿正在化作星光…';
-  dom.wishDock.classList.add('is-leaving');
-  setStage('心愿化作一颗星，正沿螺旋轨迹上升', true);
+  if (options.restored) {
+    dom.wishDock.classList.add('is-hidden');
+  } else {
+    dom.wishDock.classList.add('is-leaving');
+  }
+  setStage(options.restored ? '你的心愿正在星光中重新亮起' : '心愿化作一颗星，正沿螺旋轨迹上升', true);
   playChime('wish');
 
   later(900, () => {
     dom.wishDock.classList.add('is-hidden');
-    // 送出后立刻清空输入内容，页面不保留用户文字。
+    // 输入框内容已经写入 localStorage；这里清空 DOM，避免页面长时间显示用户文字。
     dom.wishInput.value = '';
   });
   later(850, () => startBlessings());
@@ -547,6 +729,8 @@ function finishExperience() {
   state.phase = 'finished';
   document.body.dataset.phase = 'finished';
   setStage('祝福还在继续，愿你带着这份温柔向前', true);
+  // 树完全点亮后，用 3 秒提示告诉用户可以敲击苹果。
+  showAppleHint();
 }
 
 function startFireworks() {
@@ -585,6 +769,13 @@ function spawnFirework() {
 
 function updateScene(delta, now) {
   const time = state.time;
+
+  // 苹果被敲击或送出祝福后，光晕会缓慢熄灭。
+  for (const apple of state.candyApples) {
+    if (apple.flash) {
+      apple.flash = Math.max(0, apple.flash - delta * 0.32);
+    }
+  }
 
   for (const flake of state.snow) {
     flake.y += flake.speed * delta;
@@ -943,6 +1134,137 @@ function drawFireworks() {
   ctx.restore();
 }
 
+/**
+ * 绘制挂在金色轨迹上的五颗苹果糖。
+ * 苹果只作为轻量点缀：尺寸不大，糖面粒子也保持半透明，不抢树的画面。
+ */
+function drawCandyApples(time) {
+  if (state.phase === 'wish') return;
+  if (!state.candyApples.length) return;
+
+  const ctx = state.ctx;
+  const geometry = getGeometry();
+  const reveal = state.reveal;
+
+  ctx.save();
+  for (const apple of state.candyApples) {
+    const gate = smoothstep(apple.v - 0.03, apple.v + 0.03, reveal);
+    if (gate < 0.02) {
+      apple.screenVisible = false;
+      continue;
+    }
+
+    const anchorX = geometry.cx + apple.nx * geometry.half;
+    const anchorY = geometry.top + apple.v * geometry.treeHeight;
+    const radius = clamp(geometry.half * 0.045 * apple.scale, 6, 15);
+    const swayX = Math.sin(time * 0.52 + apple.phase) * radius * 0.14;
+    const bodyX = anchorX + swayX;
+    const bodyY = anchorY + radius * 2.05 + Math.sin(time * 0.58 + apple.phase) * 1.1;
+    const flash = apple.flash || 0;
+    const blessed = !!apple.blessed;
+    const breathe = 0.5 + 0.5 * Math.sin(time * 1.5 + apple.phase);
+    // 被祝福过的苹果保留一层缓慢呼吸的光晕，不会随 flash 一起消失。
+    const haloStrength = Math.min(1, flash + (blessed ? 0.55 + 0.14 * breathe : 0));
+
+    // 记录当前屏幕坐标，供点击检测使用。
+    apple.screenX = bodyX;
+    apple.screenY = bodyY;
+    apple.screenRadius = radius;
+    apple.screenVisible = gate > 0.5;
+
+    // 吊绳：从轨迹挂点垂到木棒顶部。
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#ffe2a8';
+    for (let i = 0; i < 7; i += 1) {
+      const t = i / 6;
+      const x = lerp(anchorX, bodyX, t);
+      const y = lerp(anchorY, bodyY - radius * 1.55, t);
+      ctx.globalAlpha = clamp(0.3 * gate * (0.7 + 0.3 * Math.sin(time * 1.2 + i)), 0, 1);
+      ctx.beginPath();
+      ctx.arc(x, y, 0.75, 0, TAU);
+      ctx.fill();
+    }
+
+    // 深红底色只做很淡的一层，让苹果有轮廓但不挡树。
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.14 * gate;
+    ctx.fillStyle = '#7a0018';
+    ctx.beginPath();
+    ctx.ellipse(bodyX, bodyY, radius * 0.98, radius * 0.94, 0, 0, TAU);
+    ctx.fill();
+
+    // 祝福发光：先爆亮一下，再留下持续呼吸的暖色光晕。
+    if (haloStrength > 0.01) {
+      const haloRadius = radius * (2.1 + haloStrength * 2.6);
+      const haloGradient = ctx.createRadialGradient(bodyX, bodyY, 0, bodyX, bodyY, haloRadius);
+      haloGradient.addColorStop(0, `rgba(255, 246, 224, ${0.66 * haloStrength})`);
+      haloGradient.addColorStop(0.4, `rgba(255, 112, 130, ${0.36 * haloStrength})`);
+      haloGradient.addColorStop(1, 'rgba(255, 80, 110, 0)');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = gate;
+      ctx.fillStyle = haloGradient;
+      ctx.beginPath();
+      ctx.arc(bodyX, bodyY, haloRadius, 0, TAU);
+      ctx.fill();
+    }
+
+    // 常亮苹果叠一枚发光星芒，和 3D 模式的祝福星芒保持一致。
+    if (blessed) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = gate * (0.62 + 0.18 * breathe);
+      ctx.fillStyle = '#fff1cc';
+      ctx.shadowColor = 'rgba(255, 214, 140, 0.9)';
+      ctx.shadowBlur = 12;
+      ctx.font = `${Math.max(14, radius * 2.4)}px "Segoe UI Symbol", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✦', bodyX, bodyY);
+      ctx.restore();
+    }
+
+    // 糖面粒子：随时间轻微起伏，整体保持半透明。
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of apple.particles) {
+      const flow = Math.sin(time * 1.1 + p.phase) * 0.55;
+      const x = bodyX + p.dx * radius + flow;
+      const y = bodyY + p.dy * radius + Math.cos(time * 0.9 + p.phase) * 0.45;
+      ctx.globalAlpha = clamp(
+        p.alpha * gate * (0.82 + 0.18 * Math.sin(time * 1.4 + p.phase)),
+        0,
+        1
+      );
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, TAU);
+      ctx.fill();
+    }
+
+    // 木棒
+    for (const p of apple.stick) {
+      const x = bodyX + p.dx * radius + Math.sin(time * 0.7 + p.phase) * 0.15;
+      const y = bodyY + p.dy * radius;
+      ctx.globalAlpha = clamp(0.5 * gate, 0, 1);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, TAU);
+      ctx.fill();
+    }
+
+    // 叶子
+    for (const p of apple.leaf) {
+      const x = bodyX + p.dx * radius + Math.sin(time * 0.9 + p.phase) * 0.3;
+      const y = bodyY + p.dy * radius + Math.cos(time * 0.8 + p.phase) * 0.3;
+      ctx.globalAlpha = clamp(0.55 * gate, 0, 1);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function draw(time) {
   const ctx = state.ctx;
   if (!ctx) return;
@@ -952,6 +1274,7 @@ function draw(time) {
   drawGround(time);
   drawTree(time);
   drawTopStar(time);
+  drawCandyApples(time);
   drawSnow(time);
   drawWishOrb(time);
   drawFireworks();
@@ -981,11 +1304,16 @@ export function startFallback() {
     setupCanvas();
     buildScene();
     bindUI();
+    bindAppleInteraction();
+
+    // 初始化顶栏的心愿邮箱（3D 与 2D 模式共用同一个模块）。
+    initMailbox();
 
     window.__xmasReady = true;
     window.__xmasFallback = {
       get phase() { return state.phase; },
       get mode() { return '2d'; },
+      get savedWish() { return getSavedWish(); },
       submit: submitWish,
     };
 
@@ -997,8 +1325,22 @@ export function startFallback() {
     });
     setStage('当前浏览器已切换为轻量 2D 星空模式', true);
     showToast('3D 初始化不可用，已切换到轻量 2D 模式', 3600);
+
+    // 如果当前浏览器已经点亮过心愿，隐藏输入框，改为显示手动点亮按钮。
+    const savedWish = getSavedWish();
+    if (savedWish) {
+      dom.wishInput.value = savedWish.text;
+      dom.wishSubmit.disabled = true;
+      dom.wishInput.disabled = true;
+      dom.wishDock.classList.add('is-hidden');
+      setStage('欢迎回来，点亮心愿让星光再次升起', false);
+      initRestoreButton(() => {
+        if (state.phase === 'wish') submitWish({ restored: true });
+      });
+    }
+
     later(3400, () => {
-      if (state.phase === 'wish') {
+      if (state.phase === 'wish' && !savedWish) {
         setStage('许下一个心愿，让整棵树为你亮起', false);
       }
     });

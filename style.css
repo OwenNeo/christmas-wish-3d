@@ -186,6 +186,687 @@ button {
   text-shadow: 0 2px 22px rgba(8, 16, 44, 0.8);
 }
 
+/* ---------- 心愿邮箱入口与弹窗 ---------- */
+
+.mailbox-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 10px;
+  padding: 8px 12px 8px 11px;
+  border: 1px solid rgba(255, 219, 149, 0.3);
+  border-radius: 999px;
+  color: var(--gold);
+  background: rgba(9, 15, 37, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  transition:
+    border-color 300ms ease,
+    color 300ms ease,
+    background 300ms ease,
+    transform 300ms ease;
+}
+
+.mailbox-btn:hover {
+  border-color: rgba(255, 226, 168, 0.58);
+  color: var(--gold-bright);
+  background: rgba(20, 28, 56, 0.68);
+  transform: translateY(-1px);
+}
+
+.mailbox-btn:active {
+  transform: translateY(0);
+}
+
+.mailbox-btn:focus-visible {
+  outline: 2px solid rgba(255, 220, 150, 0.62);
+  outline-offset: 3px;
+}
+
+.mailbox-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 0 6px rgba(255, 210, 120, 0.35));
+}
+
+.mailbox-label {
+  white-space: nowrap;
+}
+
+.mailbox-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: var(--gold-bright);
+  background: rgba(255, 214, 138, 0.16);
+  font-size: 10px;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 保存心愿后，计数徽标会亮起，提示邮箱里有自己的那一封。 */
+.mailbox-count.is-own {
+  background: rgba(255, 214, 138, 0.32);
+  box-shadow: 0 0 12px rgba(255, 200, 100, 0.35);
+}
+
+.mailbox-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 40px);
+}
+
+.mailbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 5, 14, 0.74);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.mailbox-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(78vh, 660px);
+  border: 1px solid rgba(255, 220, 150, 0.26);
+  border-radius: 26px;
+  background: linear-gradient(165deg, rgba(16, 22, 50, 0.96), rgba(6, 10, 26, 0.97));
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.6),
+    0 0 50px rgba(255, 200, 110, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  opacity: 0;
+  transform: translateY(18px) scale(0.97);
+  transition:
+    opacity 240ms ease,
+    transform 320ms var(--ease-out-expo);
+  overflow: hidden;
+}
+
+.mailbox-modal.is-open .mailbox-backdrop {
+  opacity: 1;
+}
+
+.mailbox-modal.is-open .mailbox-panel {
+  opacity: 1;
+  transform: none;
+}
+
+.mailbox-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 24px 0;
+}
+
+.mailbox-heading p {
+  margin: 0 0 3px;
+  color: rgba(255, 222, 156, 0.65);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.34em;
+}
+
+.mailbox-heading h2 {
+  margin: 0;
+  color: rgba(245, 249, 255, 0.96);
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 25px);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.mailbox-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid rgba(208, 226, 255, 0.12);
+  border-radius: 50%;
+  color: rgba(230, 240, 255, 0.7);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  transition:
+    color 220ms ease,
+    border-color 220ms ease,
+    background 220ms ease;
+}
+
+.mailbox-close:hover {
+  color: var(--gold-bright);
+  border-color: rgba(255, 220, 150, 0.4);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.mailbox-close:focus-visible {
+  outline: 2px solid rgba(255, 220, 150, 0.62);
+  outline-offset: 2px;
+}
+
+.mailbox-summary {
+  margin: 10px 24px 14px;
+  color: rgba(210, 226, 255, 0.55);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+
+.mailbox-summary span {
+  color: var(--gold);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mailbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 2px 20px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 220, 150, 0.3) transparent;
+  overscroll-behavior: contain;
+}
+
+.mailbox-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.mailbox-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 220, 150, 0.22);
+  border-radius: 999px;
+}
+
+.mail-card {
+  position: relative;
+  /* 列表是纵向 flex 且可滚动，禁止卡片被压缩，否则心愿文字会被裁掉。 */
+  flex: 0 0 auto;
+  padding: 14px 16px;
+  border: 1px solid rgba(200, 220, 255, 0.08);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.032);
+  overflow: hidden;
+}
+
+/* 每封心愿左侧有一道细光，颜色来自 --mail-accent。 */
+.mail-card::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--mail-accent, #ffd98c);
+  box-shadow: 0 0 12px var(--mail-accent, #ffd98c);
+  opacity: 0.55;
+}
+
+/* 自己的心愿：金色描边、暖色渐变与更强的光晕，和示例心愿明显区分。 */
+.mail-card.is-own {
+  border-color: rgba(255, 215, 140, 0.5);
+  background: linear-gradient(135deg, rgba(255, 215, 140, 0.15), rgba(255, 157, 110, 0.05));
+  box-shadow:
+    0 0 28px rgba(255, 200, 110, 0.12),
+    inset 0 1px 0 rgba(255, 245, 215, 0.14);
+}
+
+.mail-card.is-own::before {
+  width: 3px;
+  opacity: 1;
+}
+
+.mail-text {
+  margin: 0;
+  color: rgba(232, 242, 255, 0.88);
+  font-family: var(--font-display);
+  font-size: clamp(14px, 1.5vw, 16px);
+  line-height: 1.55;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.mail-card.is-own .mail-text {
+  color: #fff6df;
+}
+
+.mailbox-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px 24px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(200, 220, 255, 0.06);
+  color: rgba(200, 216, 242, 0.38);
+  background: rgba(3, 7, 20, 0.32);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-align: left;
+}
+
+.mailbox-foot-note {
+  flex: 1 1 190px;
+  line-height: 1.5;
+}
+
+/* 云端共享生效时用淡青色提示；同步失败时转成暖橙色，不打断页面。 */
+.mailbox-foot-note.is-cloud {
+  color: rgba(159, 232, 255, 0.56);
+}
+
+.mailbox-foot-note.is-offline {
+  color: rgba(255, 198, 128, 0.72);
+}
+
+/* ---------- 苹果心愿弹窗 ---------- */
+
+/* ---------- 弹窗里的星空与落雪装饰 ---------- */
+
+.panel-sky {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* 缓慢漂移的极光色雾，给深色弹窗一层柔和的空气感。 */
+.panel-sky::before {
+  content: "";
+  position: absolute;
+  inset: -24%;
+  background:
+    radial-gradient(ellipse at 22% 12%, rgba(255, 210, 130, 0.14), transparent 44%),
+    radial-gradient(ellipse at 82% 24%, rgba(130, 164, 255, 0.12), transparent 46%),
+    radial-gradient(ellipse at 54% 96%, rgba(255, 126, 164, 0.09), transparent 50%);
+  animation: sky-aurora 16s ease-in-out infinite alternate;
+}
+
+/* 发光星点：一部分是圆点，一部分是四角星。 */
+.sky-star {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  margin-left: calc(var(--size) * -0.5);
+  margin-top: calc(var(--size) * -0.5);
+  border-radius: 50%;
+  background: rgba(255, 238, 198, 0.9);
+  box-shadow:
+    0 0 4px rgba(255, 226, 160, 0.9),
+    0 0 10px rgba(255, 206, 120, 0.45);
+  opacity: 0;
+  animation: sky-twinkle var(--duration) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+
+.sky-star.is-glyph {
+  display: grid;
+  place-items: center;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  color: rgba(255, 236, 190, 0.9);
+  background: none;
+  box-shadow: none;
+  font-size: var(--size);
+  line-height: 1;
+  text-shadow:
+    0 0 6px rgba(255, 222, 150, 0.9),
+    0 0 16px rgba(255, 192, 96, 0.45);
+  transform: translate(-50%, -50%);
+  animation-name: sky-glyph-twinkle;
+}
+
+.sky-snow {
+  position: absolute;
+  top: -8%;
+  left: var(--x);
+  color: rgba(226, 242, 255, 0.82);
+  font-size: var(--size);
+  line-height: 1;
+  text-shadow:
+    0 0 5px rgba(210, 235, 255, 0.6),
+    0 0 12px rgba(160, 205, 255, 0.3);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: sky-snowfall var(--duration) linear infinite;
+  animation-delay: var(--delay);
+}
+
+@keyframes sky-twinkle {
+  0%,
+  100% {
+    opacity: 0.18;
+    transform: scale(0.65);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes sky-glyph-twinkle {
+  0%,
+  100% {
+    opacity: 0.22;
+    text-shadow:
+      0 0 4px rgba(255, 222, 150, 0.4),
+      0 0 10px rgba(255, 192, 96, 0.2);
+  }
+  50% {
+    opacity: 1;
+    text-shadow:
+      0 0 8px rgba(255, 236, 190, 0.95),
+      0 0 20px rgba(255, 196, 100, 0.55);
+  }
+}
+
+@keyframes sky-snowfall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+  }
+  12% {
+    opacity: 0.72;
+  }
+  82% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), 105vh, 0) rotate(var(--spin));
+  }
+}
+
+@keyframes sky-aurora {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(2%, 2%, 0) scale(1.06);
+  }
+}
+
+/* 让弹窗内容浮在星空与落雪之上。 */
+.mailbox-head,
+.mailbox-summary,
+.mailbox-list,
+.mailbox-foot,
+.apple-wish-kicker,
+.apple-wish-title,
+.apple-wish-text,
+.apple-wish-status,
+.apple-wish-btn {
+  position: relative;
+  z-index: 1;
+}
+
+/* 面板顶部一道很细的金色高光，像礼物盒的封边。 */
+.mailbox-panel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  z-index: 3;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 227, 168, 0.58), transparent);
+  pointer-events: none;
+}
+
+/* ---------- 邮箱里的手绘小图案 ---------- */
+
+.doodle-symbols {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.mailbox-doodles {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.mailbox-doodle {
+  position: absolute;
+  display: block;
+  width: var(--doodle-size, 40px);
+  height: var(--doodle-size, 40px);
+  opacity: var(--doodle-opacity, 0.72);
+  transform: rotate(var(--tilt, 0deg));
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.24));
+  animation: doodle-float 7s ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+}
+
+.mailbox-doodle.is-crisp {
+  opacity: 0.72;
+  filter:
+    drop-shadow(0 0 10px rgba(255, 206, 130, 0.24))
+    drop-shadow(0 5px 12px rgba(0, 0, 0, 0.26));
+  animation-duration: 7s;
+}
+
+.mailbox-doodle.is-soft {
+  opacity: var(--doodle-opacity, 0.12);
+  filter: blur(0.2px) drop-shadow(0 8px 22px rgba(0, 0, 0, 0.3));
+  animation-duration: 12s;
+}
+
+/* 右上角三枚清晰的小图案，错落地放在标题与关闭按钮旁边。 */
+.doodle-bear-crisp {
+  top: 16px;
+  right: 62px;
+  --doodle-size: 40px;
+  --tilt: -6deg;
+  --float-delay: -1.2s;
+}
+
+.doodle-gift-crisp {
+  top: 66px;
+  right: 25px;
+  --doodle-size: 28px;
+  --tilt: 7deg;
+  --float-delay: -3.4s;
+}
+
+.doodle-cane-crisp {
+  top: 94px;
+  right: 25px;
+  --doodle-size: 26px;
+  --tilt: 12deg;
+  --float-delay: -5s;
+}
+
+/* 三枚浅色大图案藏在列表后面，填补邮箱的背景空白。 */
+.doodle-bear-soft {
+  left: -14px;
+  top: 30%;
+  --doodle-size: 102px;
+  --tilt: -10deg;
+  --doodle-opacity: 0.16;
+  --float-delay: -2s;
+}
+
+.doodle-gift-soft {
+  right: -16px;
+  top: 54%;
+  --doodle-size: 94px;
+  --tilt: 8deg;
+  --doodle-opacity: 0.14;
+  --float-delay: -6s;
+}
+
+.doodle-cane-soft {
+  left: 6px;
+  bottom: 30px;
+  --doodle-size: 80px;
+  --tilt: 14deg;
+  --doodle-opacity: 0.13;
+  --float-delay: -9s;
+}
+
+@keyframes doodle-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--tilt, 0deg));
+  }
+  50% {
+    transform: translateY(-5px) rotate(var(--tilt, 0deg));
+  }
+}
+
+/* ---------- 苹果心愿弹窗 ---------- */
+
+.apple-wish-panel {
+  width: min(520px, 100%);
+  padding: 36px 30px 30px;
+  text-align: center;
+}
+
+.apple-wish-kicker {
+  margin: 0 0 8px;
+  color: rgba(255, 222, 156, 0.6);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+}
+
+.apple-wish-title {
+  margin: 0;
+  color: rgba(245, 249, 255, 0.96);
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 25px);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.apple-wish-text {
+  min-height: 3.2em;
+  margin: 20px auto 0;
+  max-width: 20em;
+  color: #fff6df;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 2.1vw, 21px);
+  line-height: 1.65;
+  letter-spacing: 0.03em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.apple-wish-text::before,
+.apple-wish-text::after {
+  color: rgba(255, 214, 138, 0.55);
+  font-family: var(--font-display);
+}
+
+.apple-wish-text::before {
+  content: "「";
+}
+
+.apple-wish-text::after {
+  content: "」";
+}
+
+.apple-wish-status {
+  min-height: 1.5em;
+  margin: 12px 0 0;
+  color: rgba(255, 220, 150, 0.72);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.apple-wish-btn {
+  min-width: 168px;
+  margin-top: 18px;
+}
+
+.apple-wish-btn:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.apple-wish-panel.is-sent {
+  border-color: rgba(255, 220, 150, 0.44);
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.6),
+    0 0 60px rgba(255, 200, 110, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ---------- 树点亮后的苹果互动提示 ---------- */
+
+.apple-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid rgba(255, 220, 150, 0.24);
+  border-radius: 999px;
+  color: rgba(255, 236, 194, 0.88);
+  background: rgba(5, 10, 26, 0.62);
+  box-shadow: 0 0 26px rgba(255, 200, 110, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 10px);
+  transition:
+    opacity 350ms ease,
+    transform 450ms var(--ease-out-expo);
+}
+
+.apple-hint.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.apple-hint > span[aria-hidden] {
+  color: var(--gold);
+}
+
 /* ---------- 阶段提示 ---------- */
 
 .stage-caption {
@@ -328,6 +1009,63 @@ body[data-phase="finished"] .stage-caption {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
+}
+
+/* ---------- 二次进入的手动点亮 ---------- */
+
+.wish-restore {
+  position: fixed;
+  left: 50%;
+  bottom: calc(52px + env(safe-area-inset-bottom));
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  transform: translateX(-50%);
+  animation: restore-rise 700ms var(--ease-out-expo) both;
+}
+
+.wish-restore-note {
+  margin: 0;
+  color: rgba(255, 235, 191, 0.7);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-shadow: 0 0 16px rgba(255, 210, 120, 0.26);
+}
+
+.wish-restore-btn {
+  min-width: 150px;
+  min-height: 54px;
+  border-radius: 18px;
+  animation: restore-glow 3.2s ease-in-out infinite;
+}
+
+@keyframes restore-rise {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@keyframes restore-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 28px rgba(221, 159, 55, 0.26),
+      0 0 22px rgba(255, 206, 107, 0.16),
+      inset 0 1px 0 rgba(255, 255, 244, 0.8);
+  }
+  50% {
+    box-shadow:
+      0 12px 34px rgba(221, 159, 55, 0.4),
+      0 0 36px rgba(255, 220, 142, 0.36),
+      inset 0 1px 0 rgba(255, 255, 244, 0.8);
+  }
 }
 
 .wish-halo {
@@ -777,6 +1515,53 @@ body[data-phase="finished"] .stage-caption {
 /* ---------- 响应式 ---------- */
 
 @media (max-width: 760px) {
+  .mailbox-btn {
+    gap: 5px;
+    margin-left: 4px;
+    padding: 7px 9px;
+  }
+
+  .mailbox-label {
+    display: none;
+  }
+
+  .mailbox-icon {
+    width: 15px;
+    height: 15px;
+  }
+
+  .mailbox-modal {
+    padding: 16px;
+  }
+
+  .mailbox-panel {
+    max-height: min(82vh, 640px);
+    border-radius: 21px;
+  }
+
+  .mailbox-head {
+    padding: 18px 18px 0;
+  }
+
+  .mailbox-summary {
+    margin: 8px 18px 12px;
+    font-size: 10.5px;
+  }
+
+  .mailbox-list {
+    gap: 8px;
+    padding: 0 14px 16px;
+  }
+
+  .mail-card {
+    padding: 10px 12px 11px;
+    border-radius: 13px;
+  }
+
+  .mailbox-foot {
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
   .topbar {
     padding:
       calc(16px + env(safe-area-inset-top))
@@ -838,6 +1623,16 @@ body[data-phase="finished"] .stage-caption {
   .wish-dock {
     width: calc(100vw - 24px);
     bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .wish-restore {
+    bottom: calc(34px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+
+  .wish-restore-btn {
+    min-width: 132px;
+    min-height: 50px;
   }
 
   .wish-card {
@@ -991,6 +1786,52 @@ body[data-phase="finished"] .stage-caption {
   }
 }
 
+@media (max-width: 720px) {
+  .mailbox-foot {
+    gap: 6px 10px;
+  }
+
+  .mailbox-foot-note {
+    flex-basis: 150px;
+  }
+
+  .apple-wish-panel {
+    padding: 32px 20px 24px;
+  }
+
+  .apple-wish-text {
+    font-size: 18px;
+  }
+
+  .apple-hint {
+    bottom: calc(26px + env(safe-area-inset-bottom));
+    padding: 8px 14px;
+    font-size: 11px;
+  }
+
+  .mailbox-doodle.is-soft {
+    display: none;
+  }
+
+  .doodle-bear-crisp {
+    top: 12px;
+    right: 54px;
+    --doodle-size: 32px;
+  }
+
+  .doodle-gift-crisp {
+    top: 55px;
+    right: 22px;
+    --doodle-size: 24px;
+  }
+
+  .doodle-cane-crisp {
+    top: 80px;
+    right: 22px;
+    --doodle-size: 22px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .brand-sigil,
   .caption-star,
@@ -1004,5 +1845,23 @@ body[data-phase="finished"] .stage-caption {
 
   .blessing {
     animation-name: blessing-soft-fade;
+  }
+
+  .wish-restore,
+  .wish-restore-btn {
+    animation: none;
+  }
+
+  /* 减少动态效果时放慢星空与落雪，但保留雪花画面。 */
+  .sky-star {
+    animation-duration: 6s;
+  }
+
+  .sky-snow {
+    animation-duration: 18s;
+  }
+
+  .panel-sky::before {
+    animation: none;
   }
 }

@@ -11,7 +11,8 @@
  * - 外部依赖仅 Three.js r160 及官方 examples 中的 addons，通过 importmap + unpkg 引入。
  * - WebGL 不可用时自动切换到 fallback2d.js 的 Canvas 2D 兼容模式。
  * - 背景音乐读取 ./assets/bgm.mp3；受浏览器自动播放策略限制，首次点击或按键后才会响起。
- * - 不读取、不保存任何用户输入；祝福语只来自内置语料与随机组合，不写入 localStorage。
+ * - 每个浏览器只能点亮一次心愿：文本保存在 localStorage，用于刷新后恢复与心愿邮箱展示。
+ *   配置 cloudConfig.js 后会匿名同步到 Supabase 共享邮箱；未配置时完全留在本机。
  */
 
 import * as THREE from 'three';
@@ -20,6 +21,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { getSavedWish, saveWish, initMailbox, initRestoreButton } from './wishMailbox.js?v=20261213-14';
+import { initAppleBlessingUI, openAppleWish, showAppleHint } from './appleBlessing.js?v=20261213-11';
 
 /* =========================================================================
  * 1. 全局常量、DOM 与工具函数
@@ -2489,6 +2492,483 @@ class GlowTrail {
 }
 
 /* =========================================================================
+ * 5.5 螺旋轨迹上的红色苹果糖（粒子挂件）
+ * ========================================================================= */
+
+/**
+ * 五个红色苹果糖，挂在银色螺旋轨迹上。
+ * - 苹果由红色糖面粒子壳、果梗、叶子和吊绳组成；
+ * - 糖面粒子带高光与边缘光，轮廓清晰，从任何角度都能辨认出苹果形状；
+ * - 粒子会轻微起伏，整只苹果像挂饰一样缓慢摆动；
+ * - 每颗苹果的显现高度和轨迹位置都独立设置，挂得疏密不一。
+ */
+class CandyAppleOrnaments {
+  constructor(scene, tree, quality) {
+    this.scene = scene;
+    this.tree = tree;
+    this.quality = quality;
+    this.random = seededRandom(20261226);
+    this.group = new THREE.Group();
+    scene.add(this.group);
+
+    this.uniforms = {
+      uTime: { value: 0 },
+      uReveal: { value: 0 },
+      uPixelRatio: { value: QUALITY.dpr },
+    };
+
+    this.glowTexture = createGlowTexture();
+    this.glowMaterial = new THREE.SpriteMaterial({
+      map: this.glowTexture,
+      color: 0xff2f48,
+      transparent: true,
+      opacity: 0.06,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    // 祝福后额外叠一层星芒，让常亮的苹果在树灯里也能被一眼认出。
+    this.starFlareTexture = createStarFlareTexture();
+
+    // 五个苹果分布在树的不同方位，高度也刻意错开。
+    // 3D 树可以旋转，转到背面也能看到挂在另一侧的苹果。
+    this.specs = [
+      { t: 0.17, angleOffset: 0.06, size: 0.98, phase: 0.6 },
+      { t: 0.31, angleOffset: -0.08, size: 0.9, phase: 2.4 },
+      { t: 0.52, angleOffset: 0.05, size: 1.04, phase: 4.2 },
+      { t: 0.59, angleOffset: -0.06, size: 0.95, phase: 1.8 },
+      { t: 0.7, angleOffset: -0.06, size: 0.86, phase: 5.5 },
+    ];
+
+    this.material = this.createMaterial();
+    this.apples = this.specs.map((spec) => this.createApple(spec));
+  }
+
+  /** 所有苹果共用一个着色器，只有每个苹果的挂点位置与摆动相位不同。 */
+  createMaterial() {
+    return new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uReveal;
+        uniform float uPixelRatio;
+        attribute vec3 aColor;
+        attribute vec3 aNormal;
+        attribute float aHeight;
+        attribute float aSize;
+        attribute float aAlpha;
+        attribute float aPhase;
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        void main() {
+          float growth = smoothstep(aHeight - 0.035, aHeight + 0.02, uReveal);
+
+          // 糖面微流动：沿法线轻轻呼吸，再叠一点缓慢的横向漂移。
+          float breath = sin(uTime * 0.9 + aPhase + position.y * 5.0);
+          float drift = sin(uTime * 0.55 + aPhase * 1.7 + position.x * 4.0);
+          vec3 transformed = position
+            + aNormal * (breath * 0.012)
+            + vec3(drift, breath * 0.55, drift * 0.75) * 0.008;
+
+          vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+          vec3 viewNormal = normalize(normalMatrix * aNormal);
+          // 边缘光：越靠近苹果外轮廓越亮，让红色轮廓在任何视角都清楚。
+          float rim = pow(1.0 - abs(dot(viewNormal, normalize(-mvPosition.xyz))), 2.4);
+          float glint = pow(0.5 + 0.5 * sin(uTime * 1.35 + aPhase * 2.1), 7.0);
+
+          gl_PointSize = aSize * uPixelRatio * (118.0 / max(8.0, -mvPosition.z))
+            * growth * (0.9 + glint * 0.28);
+          gl_Position = projectionMatrix * mvPosition;
+
+          vColor = aColor * (1.0 + rim * 0.5)
+            + vec3(0.2, 0.01, 0.03) * rim
+            + vec3(1.0, 0.55, 0.48) * glint * 0.06;
+          vAlpha = growth * aAlpha * (0.8 + 0.2 * glint);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+
+        void main() {
+          vec2 centered = gl_PointCoord - vec2(0.5);
+          float d = length(centered);
+          if (d > 0.5) discard;
+          float halo = smoothstep(0.5, 0.05, d);
+          float core = smoothstep(0.2, 0.0, d);
+          gl_FragColor = vec4(vColor * (0.92 + core * 0.7), vAlpha * halo);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+  }
+
+  /** 生成一颗苹果：糖面粒子壳 + 果梗 + 叶子 + 吊绳。 */
+  createApple(spec) {
+    const { tree } = this;
+    const anchorY = lerp(tree.baseY + 0.28, tree.topY - 0.12, spec.t);
+    const angle = spec.t * TAU * 4.15 + 0.35 + spec.angleOffset;
+    // 略微向外偏移，让苹果挂到枝叶外缘，避免完全被树冠粒子遮住。
+    const outward = lerp(0.3, 0.12, spec.t);
+    const radius = tree.getRadiusAtY(anchorY) * 0.8 + 0.04 + outward;
+    const anchor = new THREE.Vector3(
+      Math.cos(angle) * radius,
+      anchorY,
+      Math.sin(angle) * radius
+    );
+
+    const group = new THREE.Group();
+    group.position.copy(anchor);
+    const baseRotation = -angle + 0.35;
+    group.rotation.y = baseRotation;
+
+    const scale = spec.size;
+    // 苹果比最初的版本小一些，但比收紧后的大一档，保持低调又不至于看不清。
+    const bodyRadius = 0.31 * scale;
+    const stringLength = 0.28 * scale;
+    const stickLength = 0.23 * scale;
+    const stickTopY = -stringLength;
+    const stickBaseY = stickTopY - stickLength;
+    const bodyCenterY = stickBaseY - bodyRadius * 0.82;
+
+    const positions = [];
+    const normals = [];
+    const colors = [];
+    const sizes = [];
+    const alphas = [];
+    const phases = [];
+    const heights = [];
+
+    const heightValue = clamp(
+      (anchorY + bodyCenterY - tree.baseY) / (tree.topY - tree.baseY),
+      0,
+      1
+    );
+
+    const pushParticle = (x, y, z, nx, ny, nz, color, size, alpha) => {
+      positions.push(x, y, z);
+      normals.push(nx, ny, nz);
+      colors.push(color.r, color.g, color.b);
+      sizes.push(size);
+      alphas.push(alpha);
+      phases.push(this.random() * TAU);
+      heights.push(heightValue);
+    };
+
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    const lightDir = new THREE.Vector3(-0.62, 0.42, 0.66).normalize();
+    const deepRed = new THREE.Color(0x8c001d);
+    const candyRed = new THREE.Color(0xe51b3d);
+    const brightRed = new THREE.Color(0xff5666);
+    const sugarWhite = new THREE.Color(0xfff1e8);
+    const color = new THREE.Color();
+    const normal = new THREE.Vector3();
+
+    // 糖面粒子壳：用斐波那契球面铺满苹果轮廓，顶部收窄并压出果蒂凹口。
+    const bodyCount = this.quality.lowPower ? 360 : 560;
+    for (let i = 0; i < bodyCount; i += 1) {
+      const sy = 1 - (2 * (i + 0.5)) / bodyCount;
+      const ring = Math.sqrt(Math.max(0, 1 - sy * sy));
+      const theta = i * goldenAngle + spec.phase;
+      normal.set(Math.cos(theta) * ring, sy, Math.sin(theta) * ring).normalize();
+
+      // 苹果轮廓：顶部略收、肩部饱满、底部微收；横向加一点很轻的起伏。
+      const profile = (1 - 0.12 * Math.max(0, sy))
+        * (1 - 0.05 * Math.pow(Math.max(0, -sy), 2.5));
+      const lobe = 1 + Math.sin(theta * 5 + spec.phase) * 0.018;
+      const shell = bodyRadius * (0.95 + this.random() * 0.05) * profile * lobe;
+
+      const topness = smoothstep(0.55, 1.0, sy);
+      const dimple = topness * Math.pow(1 - Math.min(1, ring * 1.6), 1.5);
+      let x = normal.x * shell;
+      let z = normal.z * shell;
+      let y = bodyCenterY + normal.y * shell * 1.02;
+      // 果蒂凹口：靠近顶部轴心的粒子向内、向下收，形成清晰的苹果窝。
+      x *= 1 - dimple * 0.2;
+      z *= 1 - dimple * 0.2;
+      y -= dimple * bodyRadius * 0.32;
+
+      const shade = normal.dot(lightDir);
+      let size;
+      let alpha;
+      if (shade > 0.88 && this.random() < 0.45) {
+        // 亮糖高光：朝光的左上方一小片更白、更亮，像裹了一层发亮的糖衣。
+        color.copy(sugarWhite).lerp(brightRed, this.random() * 0.35);
+        size = 0.7 + this.random() * 0.35;
+        alpha = 0.32 + this.random() * 0.18;
+      } else {
+        const lit = clamp((shade + 0.55) / 1.55, 0, 1);
+        color.copy(deepRed).lerp(candyRed, smoothstep(0.08, 0.8, lit));
+        color.lerp(brightRed, Math.pow(smoothstep(0.5, 1, lit), 1.6) * 0.5);
+        color.offsetHSL((this.random() - 0.5) * 0.012, 0, (this.random() - 0.5) * 0.08);
+        size = 0.42 + this.random() * 0.32;
+        alpha = 0.12 + this.random() * 0.1;
+      }
+
+      pushParticle(x, y, z, normal.x, normal.y, normal.z, color, size, alpha);
+    }
+
+    // 苹果糖的小木棒：从果窝里竖直伸出的棕色粒子棒，吊绳系在棒顶。
+    const stickBrown = new THREE.Color(0x7a4426);
+    const stickLight = new THREE.Color(0xd9a066);
+    const stickCount = 26;
+    for (let i = 0; i < stickCount; i += 1) {
+      const t = i / (stickCount - 1);
+      const around = i * 2.4;
+      const stickRadius = 0.026 * scale * (1 - t * 0.18);
+      const x = Math.cos(around) * stickRadius;
+      const z = Math.sin(around) * stickRadius;
+      const y = lerp(stickBaseY, stickTopY, t);
+      color.copy(stickBrown).lerp(stickLight, 0.15 + t * 0.5 + (Math.sin(around) > 0 ? 0.12 : 0));
+      pushParticle(
+        x,
+        y,
+        z,
+        0,
+        1,
+        0,
+        color,
+        0.48 + this.random() * 0.3,
+        0.28 + this.random() * 0.14
+      );
+    }
+
+    // 叶子：在果窝旁展开一片绿色粒子叶，让轮廓更像苹果。
+    const leafBase = new THREE.Vector3(0.02, bodyCenterY + bodyRadius * 0.9, 0.01);
+    const leafDir = new THREE.Vector3(0.82, 0.42, 0.3).normalize();
+    const leafNormal = new THREE.Vector3(-0.25, 0.2, 0.94).normalize();
+    const leafSide = new THREE.Vector3().crossVectors(leafDir, leafNormal).normalize();
+    const leafGreen = new THREE.Color(0x3fbf74);
+    const leafLight = new THREE.Color(0xa8f0bc);
+    const leafLength = 0.3 * scale;
+    const leafWidth = 0.105 * scale;
+    const leafStepsU = 9;
+    const leafStepsV = 5;
+    for (let u = 0; u < leafStepsU; u += 1) {
+      const tu = (u + 0.5) / leafStepsU;
+      const half = Math.sin(Math.PI * tu) * leafWidth;
+      for (let v = 0; v < leafStepsV; v += 1) {
+        const tv = ((v + 0.5) / leafStepsV) * 2 - 1;
+        const point = leafBase
+          .clone()
+          .addScaledVector(leafDir, leafLength * (0.08 + tu * 0.92))
+          .addScaledVector(leafSide, half * tv);
+        point.x += (this.random() - 0.5) * 0.012;
+        point.y += (this.random() - 0.5) * 0.012;
+        point.z += (this.random() - 0.5) * 0.012;
+
+        const vein = Math.abs(tv) < 0.18;
+        color.copy(vein ? leafLight : leafGreen).lerp(leafLight, this.random() * 0.35);
+        pushParticle(
+          point.x,
+          point.y,
+          point.z,
+          leafNormal.x,
+          leafNormal.y,
+          leafNormal.z,
+          color,
+          0.45 + this.random() * 0.3,
+          0.22 + this.random() * 0.12
+        );
+      }
+    }
+
+    // 吊绳：从轨迹挂点垂到木棒顶部的一串细小金色粒子。
+    const stringColor = new THREE.Color(0xffe2a8);
+    const stringCount = 12;
+    for (let i = 0; i < stringCount; i += 1) {
+      const t = i / (stringCount - 1);
+      const y = lerp(-0.01, stickTopY, t);
+      const x = Math.sin(t * Math.PI) * 0.012;
+      const z = Math.cos(t * Math.PI) * 0.008;
+      color.copy(stringColor).lerp(sugarWhite, t * 0.4);
+      pushParticle(
+        x,
+        y,
+        z,
+        0,
+        1,
+        0,
+        color,
+        0.28 + this.random() * 0.14,
+        0.25 + this.random() * 0.12
+      );
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('aNormal', new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+    geometry.setAttribute('aAlpha', new THREE.Float32BufferAttribute(alphas, 1));
+    geometry.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+    geometry.setAttribute('aHeight', new THREE.Float32BufferAttribute(heights, 1));
+
+    const points = new THREE.Points(geometry, this.material);
+    points.frustumCulled = false;
+    points.renderOrder = 9;
+    group.add(points);
+
+    // 柔和的红色光晕，让苹果在绿色枝叶里更容易被认出来。
+    const glowMaterial = this.glowMaterial.clone();
+    const glow = new THREE.Sprite(glowMaterial);
+    glow.position.set(0, bodyCenterY, 0);
+    glow.scale.setScalar(bodyRadius * 2.7);
+    glow.renderOrder = 8;
+    group.add(glow);
+
+    // 祝福后亮起的星芒，平时完全隐藏。
+    const blessStarMaterial = new THREE.SpriteMaterial({
+      map: this.starFlareTexture,
+      color: 0xfff1cc,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const blessStar = new THREE.Sprite(blessStarMaterial);
+    blessStar.position.set(0, bodyCenterY, 0);
+    blessStar.scale.setScalar(bodyRadius * 3.6);
+    blessStar.renderOrder = 10;
+    blessStar.visible = false;
+    group.add(blessStar);
+
+    this.group.add(group);
+
+    return {
+      group,
+      points,
+      glow,
+      blessStar,
+      anchorY,
+      baseRotation,
+      phase: spec.phase,
+      height: heightValue,
+      count: positions.length / 3,
+      // 以下字段用于苹果点击命中检测与祝福发光。
+      bodyRadius,
+      pickCenter: new THREE.Vector3(0, bodyCenterY, 0),
+      glowBaseScale: bodyRadius * 2.7,
+      blessStarBaseScale: bodyRadius * 3.6,
+      flash: 0,
+    };
+  }
+
+  update(dt, time, reveal) {
+    this.uniforms.uTime.value = time;
+    this.uniforms.uReveal.value = reveal;
+
+    this.apples.forEach((apple) => {
+      // 挂在轨迹上的苹果像小挂饰一样缓慢摆动，整颗苹果一起荡秋千。
+      apple.group.rotation.z = Math.sin(time * 0.52 + apple.phase) * 0.03;
+      apple.group.rotation.x = Math.cos(time * 0.43 + apple.phase * 1.27) * 0.024;
+      apple.group.rotation.y = apple.baseRotation + Math.sin(time * 0.31 + apple.phase) * 0.08;
+      apple.group.position.y = apple.anchorY + Math.sin(time * 0.58 + apple.phase) * 0.018;
+
+      // 敲击时轻微亮一下；送出祝福后 flash 先爆亮，再落到常亮的柔光。
+      apple.flash = Math.max(0, (apple.flash || 0) - dt * 0.32);
+      const flash = apple.flash;
+      const blessed = !!apple.blessed;
+      const breathe = 0.5 + 0.5 * Math.sin(time * 1.5 + apple.phase);
+      const gate = smoothstep(apple.height - 0.02, apple.height + 0.05, reveal);
+      const baseGlow = blessed ? 0.45 + 0.1 * breathe : 0.06;
+      const glowAlpha = gate * (baseGlow + flash * 0.85);
+      apple.glow.material.opacity = glowAlpha;
+      apple.glow.visible = glowAlpha > 0.002;
+      // 被祝福过的苹果保留一圈缓慢呼吸的金色光晕，不再熄灭。
+      const persistentScale = blessed ? 1.5 + 0.18 * breathe : 1;
+      apple.glow.scale.setScalar(apple.glowBaseScale * (persistentScale + flash * 1.4));
+      if (blessed) {
+        const warm = 0.54 + 0.2 * breathe;
+        apple.glow.material.color.setRGB(1, warm, 0.38 + warm * 0.36);
+      } else {
+        apple.glow.material.color.setRGB(1, 0.184 + flash * 0.62, 0.282 + flash * 0.58);
+      }
+
+      // 常亮苹果再叠一层缓慢旋转的星芒，让发光在彩灯里也足够明显。
+      const starAlpha = blessed ? gate * (0.5 + 0.16 * breathe) + flash * 0.3 : 0;
+      apple.blessStar.visible = starAlpha > 0.01;
+      if (apple.blessStar.visible) {
+        apple.blessStar.material.opacity = Math.min(1, starAlpha);
+        apple.blessStar.material.rotation = time * 0.16 + apple.phase;
+        apple.blessStar.scale.setScalar(
+          apple.blessStarBaseScale * (1 + 0.12 * breathe + flash * 0.3)
+        );
+      }
+
+      apple.group.scale.setScalar(
+        1 + (blessed ? 0.008 + 0.014 * breathe : 0) + flash * 0.045
+      );
+    });
+  }
+
+  /** 敲击一下时给苹果一点微光反馈。 */
+  pulseApple(index) {
+    const apple = this.apples[index];
+    if (!apple) return;
+    apple.flash = Math.max(apple.flash || 0, 0.22);
+  }
+
+  /** 送出祝福后让苹果爆亮一下，并从此保持发光。 */
+  flashApple(index) {
+    const apple = this.apples[index];
+    if (!apple) return;
+    apple.blessed = true;
+    apple.flash = 1;
+  }
+
+  /**
+   * 根据屏幕坐标找到被敲击的苹果。
+   * 前后两侧的苹果都可以敲到：就算苹果转到树的背面，
+   * 只要它在画面里的位置被点中，就允许隔着树冠点它。
+   * @returns {number} 苹果下标，未命中返回 -1
+   */
+  pickApple(clientX, clientY, camera) {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const fovScale = 2 * Math.tan((camera.fov * Math.PI) / 360);
+    let bestIndex = -1;
+    let bestDistance = Infinity;
+
+    this.apples.forEach((apple, index) => {
+      const world = apple.group.localToWorld(apple.pickCenter.clone());
+
+      const projected = world.clone().project(camera);
+      if (projected.z > 1) return;
+      const screenX = (projected.x * 0.5 + 0.5) * width;
+      const screenY = (0.5 - projected.y * 0.5) * height;
+      const distance = Math.hypot(clientX - screenX, clientY - screenY);
+      if (distance > 220) return;
+
+      const depth = camera.position.distanceTo(world);
+      const pixelRadius = (apple.bodyRadius * height) / (fovScale * Math.max(0.1, depth));
+      const hitRadius = Math.max(32, pixelRadius * 2.6);
+      if (distance <= hitRadius && distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = index;
+      }
+    });
+
+    return bestIndex;
+  }
+
+  setPixelRatio(pixelRatio) {
+    this.uniforms.uPixelRatio.value = pixelRatio;
+  }
+
+  reduce(ratio = 0.6) {
+    this.apples.forEach((apple) => {
+      apple.points.geometry.setDrawRange(0, Math.floor(apple.count * ratio));
+    });
+  }
+}
+
+/* =========================================================================
  * 6. 用户心愿化成的星形灯
  * ========================================================================= */
 
@@ -3241,10 +3721,14 @@ class ChristmasApp {
     this.audio = new BellAudio();
     this.bgm = new BgmPlayer('./assets/bgm.mp3?v=20261211-1');
     this.cameraMode = null;
+    // 苹果互动：记录每个苹果被敲击的次数，以及当前指针按下时的位置。
+    this.appleTapCounts = new Map();
+    this.applePointer = null;
   }
 
   init() {
-    // 旧版本曾把心愿写进 localStorage；这里主动清掉，此后页面不再读写任何用户文本。
+    // 旧版本曾把多条心愿写进 localStorage；这里主动清掉旧键。
+    // 新版本只保存当前浏览器唯一的一条心愿，用于刷新恢复和心愿邮箱展示。
     try {
       window.localStorage.removeItem('xmas-wish-history-v1');
     } catch {
@@ -3268,6 +3752,7 @@ class ChristmasApp {
       get triangles() { return window.__xmasApp.renderer.info.render.triangles; },
       get points() { return window.__xmasApp.renderer.info.render.points; },
       get quality() { return { ...QUALITY }; },
+      get savedWish() { return getSavedWish(); },
     };
     window.__xmasApp = this;
   }
@@ -3353,6 +3838,8 @@ class ChristmasApp {
     this.stars = new Starfield(this.scene, QUALITY.starCount);
     this.snow = new Snowfall(this.scene, QUALITY.snowCount);
     this.tree = new ChristmasTree(this.scene, QUALITY);
+    // 挂在银色螺旋轨迹上的五个红色苹果糖。
+    this.candyApples = new CandyAppleOrnaments(this.scene, this.tree, QUALITY);
     // 与树底绿色粒子同平面的稀疏雪地粒子。
     this.snowGround = new SnowGroundParticles(this.scene, this.tree, QUALITY);
     // 环绕场景的远景烟花，树完成后才开始生成。
@@ -3366,8 +3853,8 @@ class ChristmasApp {
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
       QUALITY.bloomStrength * 0.82,
-      0.5,
-      0.86
+      0.45,
+      0.9
     );
     this.outputPass = new OutputPass();
     this.composer.addPass(this.renderPass);
@@ -3424,13 +3911,104 @@ class ChristmasApp {
 
     document.body.dataset.phase = this.phase;
     this.setStage('许下一个心愿，让整棵树为你亮起', false);
+
+    // 初始化顶栏的心愿邮箱（3D 与 2D 模式共用同一个模块）。
+    initMailbox();
+    // 树点亮后敲击苹果，可以随机看到邮箱里别人的心愿并送出祝福。
+    this.initAppleInteraction();
+    this.savedWish = getSavedWish();
+    // 已经保存过心愿时，先把许愿栏藏起来，等加载结束后改为显示手动点亮按钮。
+    if (this.savedWish) {
+      dom.wishDock.classList.add('is-hidden');
+    }
+  }
+
+  /**
+   * 绑定苹果敲击交互。
+   * 用短按 + 位移阈值区分“点击苹果”和“旋转场景”，不会干扰 OrbitControls。
+   */
+  initAppleInteraction() {
+    initAppleBlessingUI();
+    const canvas = this.renderer.domElement;
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      this.applePointer = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        at: performance.now(),
+      };
+    });
+
+    canvas.addEventListener('pointerup', (event) => {
+      const start = this.applePointer;
+      this.applePointer = null;
+      if (!start || start.id !== event.pointerId) return;
+      if (performance.now() - start.at > 450) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
+      this.handleAppleTap(event.clientX, event.clientY);
+    });
+
+    canvas.addEventListener('pointercancel', () => {
+      this.applePointer = null;
+    });
+  }
+
+  /** 同一个苹果被敲击三次后，从邮箱随机取一封心愿展示。 */
+  handleAppleTap(clientX, clientY) {
+    if (this.phase !== 'finished') return;
+    const index = this.candyApples.pickApple(clientX, clientY, this.camera);
+    if (index < 0) return;
+
+    const taps = (this.appleTapCounts.get(index) || 0) + 1;
+    this.candyApples.pulseApple(index);
+    if (taps < 3) {
+      this.appleTapCounts.set(index, taps);
+      return;
+    }
+
+    this.appleTapCounts.delete(index);
+    openAppleWish({
+      onBless: () => {
+        this.candyApples.flashApple(index);
+        this.showToast('祝福已送出，苹果会一直为你亮着', 2400);
+      },
+      onLimit: () => {
+        this.showToast('每个浏览器最多送出 5 次祝福', 2600);
+      },
+    });
   }
 
   initLoading() {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         dom.loading.classList.add('is-ready');
+        // 加载遮罩淡出后，如果当前浏览器已经点亮过心愿，就直接恢复上一次的心愿。
+        this.restoreSavedWish();
       });
+    });
+  }
+
+  /**
+   * 刷新或重新进入页面时，如果已经保存过心愿，就跳过输入环节：
+   * 显示一个手动点亮按钮，用户点击后才用保存的文本重新点亮圣诞树。
+   */
+  restoreSavedWish() {
+    const saved = this.savedWish || getSavedWish();
+    if (!saved || this.phase !== 'wish') return;
+
+    // 输入框只用来承载已保存的心愿，入口隐藏，避免用户再次编辑。
+    dom.wishInput.value = saved.text;
+    dom.wishInput.disabled = true;
+    dom.wishSubmit.disabled = true;
+    dom.wishDock.classList.add('is-hidden');
+    this.setStage('欢迎回来，点亮心愿让星光再次升起', false);
+
+    // 手动点亮：点击按钮后才开始星灯上升，不再自动开始。
+    initRestoreButton(() => {
+      if (this.phase !== 'wish') return;
+      this.submitWish({ restored: true });
     });
   }
 
@@ -3463,7 +4041,7 @@ class ChristmasApp {
     dom.wishInput.style.height = `${Math.min(dom.wishInput.scrollHeight, 98)}px`;
 
     this.updateCountOnly();
-    dom.inputHint.textContent = '最多 30 个字符';
+    dom.inputHint.textContent = '最多 30 字 · 会展示在心愿邮箱';
     dom.inputHint.classList.remove('is-warning');
   }
 
@@ -3475,23 +4053,36 @@ class ChristmasApp {
     dom.charCount.classList.remove('is-near-limit', 'is-at-limit');
     dom.wishSubmit.disabled = true;
     dom.wishInput.disabled = false;
-    dom.inputHint.textContent = '最多 30 个字符';
+    dom.inputHint.textContent = '最多 30 字 · 会展示在心愿邮箱';
     dom.inputHint.classList.remove('is-warning');
   }
 
-  submitWish() {
+  submitWish(options = {}) {
     if (this.phase !== 'wish' || this.isSubmitting) return;
 
-    if (!this.getWishText()) {
-      this.showToast('先写下一句祝福，再点亮它');
+    const wishText = this.getWishText();
+    if (!wishText) {
+      this.showToast('先写下一句心愿，再点亮它');
       dom.inputHint.textContent = '空的心愿无法点亮';
       dom.inputHint.classList.add('is-warning');
       dom.wishInput.focus();
       return;
     }
 
+    // 已经保存过心愿时不允许再次提交（正常流程会直接自动恢复，这里作为兜底）。
+    if (!options.restored && getSavedWish()) {
+      dom.wishInput.disabled = true;
+      dom.wishSubmit.disabled = true;
+      dom.wishDock.classList.add('is-hidden');
+      this.showToast('每个心愿只能点亮一次，你可以在心愿邮箱里查看它');
+      return;
+    }
+
     // 铃声默认开启；提交本身也是用户手势，再确保一次音频上下文已解锁。
     this.audio.enable().catch(() => {});
+
+    // 首次提交时保存这条唯一的心愿；刷新恢复时沿用原来的投递时间，不重复写入。
+    if (!options.restored) saveWish(wishText);
 
     // 在第一时间切换状态并禁用控件，避免连续回车/点击重复触发。
     this.isSubmitting = true;
@@ -3504,15 +4095,19 @@ class ChristmasApp {
     dom.wishSubmit.disabled = true;
     dom.wishInput.disabled = true;
     dom.wishInput.blur();
-    dom.wishDock.classList.add('is-leaving');
+    if (options.restored) {
+      dom.wishDock.classList.add('is-hidden');
+    } else {
+      dom.wishDock.classList.add('is-leaving');
+    }
     dom.inputHint.textContent = '心愿正在化作星光…';
-    this.setStage('心愿正在星光中凝聚', true);
+    this.setStage(options.restored ? '你的心愿正在星光中重新亮起' : '心愿正在星光中凝聚', true);
     this.audio.play('wish');
 
     this.schedule(760, () => this.beginOrb());
     this.schedule(1000, () => {
       dom.wishDock.classList.add('is-hidden');
-      // 送出后立刻清空输入内容，页面不再保留任何用户文字。
+      // 输入框内容已经写入 localStorage；这里清空 DOM，避免页面长时间显示用户文字。
       dom.wishInput.value = '';
     });
   }
@@ -3574,6 +4169,8 @@ class ChristmasApp {
     document.body.dataset.phase = this.phase;
     // 祝福层不停止，树两侧的彩色祝福会一直渐入渐出。
     this.setStage('祝福还在继续，愿你带着这份温柔向前', true);
+    // 树完全点亮后，用 3 秒提示告诉用户可以敲击苹果。
+    showAppleHint();
   }
 
   updateCameraForViewport() {
@@ -3619,6 +4216,7 @@ class ChristmasApp {
     this.stars.setPixelRatio(pixelRatio);
     this.snow.setPixelRatio(pixelRatio);
     this.tree.setPixelRatio(pixelRatio);
+    this.candyApples.setPixelRatio(pixelRatio);
     this.snowGround.setPixelRatio(pixelRatio);
     this.fireworks.setPixelRatio(pixelRatio);
     if (this.orb) this.orb.setPixelRatio(pixelRatio);
@@ -3635,6 +4233,7 @@ class ChristmasApp {
     this.stars.reduce(0.65);
     this.snow.reduce(0.55);
     this.tree.reduce(0.6);
+    this.candyApples.reduce(0.6);
     this.fireworks.reduce(0.6);
     this.updatePixelRatioUniforms(1);
     this.showToast('已自动降低部分粒子与分辨率，优先保持流畅');
@@ -3697,6 +4296,7 @@ class ChristmasApp {
     }
 
     this.tree.setReveal(this.treeReveal);
+    this.candyApples.update(dt, time, this.treeReveal);
     this.snowGround.update(time, this.treeReveal);
     this.fireworks.update(dt, time);
 
@@ -3735,7 +4335,7 @@ try {
 } catch (error) {
   // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
   console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
-  import('./fallback2d.js?v=20261211-10')
+  import('./fallback2d.js?v=20261213-23')
     .then(({ startFallback }) => {
       if (!startFallback()) showInitFailure(error);
     })
