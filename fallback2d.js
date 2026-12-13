@@ -7,8 +7,8 @@
  * 配置 cloudConfig.js 后会匿名同步到 Supabase 共享邮箱；未配置时完全留在本机。
  */
 
-import { getSavedWish, saveWish, initMailbox, initRestoreButton } from './wishMailbox.js?v=20261213-14';
-import { initAppleBlessingUI, openAppleWish, showAppleHint } from './appleBlessing.js?v=20261213-11';
+import { getSavedWish, saveWish, initMailbox, initRestoreButton } from './wishMailbox.js?v=20261213-15';
+import { initAppleBlessingUI, openAppleWish, showAppleHint } from './appleBlessing.js?v=20261213-12';
 
 const TAU = Math.PI * 2;
 const MAX_WISH_CHARS = 30;

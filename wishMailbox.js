@@ -308,8 +308,8 @@ export function recordAppleBlessing() {
 
 /**
  * 计算邮箱里实际会展示的内容：
- * 自己的心愿 + 云端真实心愿 + 补足数量的内置示例。
- * 真实心愿足够多时不再显示示例，避免列表越来越长。
+ * 自己的心愿 + 云端真实心愿 + 12 条内置示例。
+ * 示例固定保留，真实心愿越多，总数越多，不会被示例数量吃掉。
  */
 function buildMailboxEntries() {
   const own = getSavedWish();
@@ -322,11 +322,9 @@ function buildMailboxEntries() {
     cloud.push(wish);
   }
 
-  // 以 12 条为基准补齐；如果云端已经超过 12 条，就全部展示真实心愿。
-  const target = Math.max(SAMPLE_WISHES.length, cloud.length);
+  // 示例固定保留在真实心愿之后；与真实心愿重复的示例会自动跳过。
   const samples = [];
   for (const wish of SAMPLE_WISHES) {
-    if (cloud.length + samples.length >= target) break;
     if (seen.has(wish)) continue;
     seen.add(wish);
     samples.push(wish);
@@ -335,7 +333,7 @@ function buildMailboxEntries() {
   return { own, cloud, samples };
 }
 
-/** 当前邮箱总封数 = 自己的心愿 + 云端真实心愿 + 补足的内置示例。 */
+/** 当前邮箱总封数 = 自己的心愿 + 云端真实心愿 + 内置示例。 */
 function getTotalCount() {
   const { own, cloud, samples } = buildMailboxEntries();
   return cloud.length + samples.length + (own ? 1 : 0);
@@ -440,7 +438,7 @@ function renderList() {
     list.appendChild(createSampleCard(wish.text, index));
   });
 
-  // 真实心愿不足 12 封时，用内置示例补足，让邮箱看起来不会太空。
+  // 内置示例固定在真实心愿之后，保证邮箱不会太空。
   samples.forEach((wish, index) => {
     list.appendChild(createSampleCard(wish, cloud.length + index));
   });
@@ -486,8 +484,8 @@ export function openMailbox() {
   window.clearTimeout(closeTimer);
   lastFocused = document.activeElement;
   renderList();
-  // 先显示缓存内容，再在后台刷新云端；刷新完成会自动重绘列表。
-  void refreshCloud();
+  // 先显示缓存内容，再强制刷新云端；这样另一台设备刚写的心愿也能马上看到。
+  void refreshCloud(true);
 
   elements.modal.hidden = false;
   // 下一帧再加 is-open，让面板有淡入与上浮的过渡。
