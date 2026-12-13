@@ -17,7 +17,7 @@ import {
   canSendAppleBlessing,
   recordAppleBlessing,
   initPanelSkies,
-} from './wishMailbox.js?v=20261213-16';
+} from './wishMailbox.js?v=20261213-17';
 
 const HINT_DURATION = 3000;
 const CLOSE_DELAY = 180;

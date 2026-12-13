@@ -16,7 +16,7 @@ import {
   refreshCloudWishes,
   publishCloudWish,
   createCloudId,
-} from './cloudMailbox.js?v=20261213-4';
+} from './cloudMailbox.js?v=20261213-5';
 
 /** 本地存储键：只保存一条当前用户的心愿。 */
 const STORAGE_KEY = 'xmas-wish-mailbox-v1';
@@ -180,6 +180,24 @@ function syncPendingWish() {
 }
 
 /**
+ * 后台修正云端心愿后（例如把错字改掉），用 cloudId 把本机自己的那条同步过来。
+ * 只更新本机副本，不会重新发布或覆盖云端数据。
+ */
+function syncOwnWishFromCloud() {
+  const own = getSavedWish();
+  if (!own || !own.cloudId) return false;
+
+  const match = getCachedCloudWishes().find((wish) => wish.id === own.cloudId);
+  if (!match || !match.text) return false;
+
+  const nextText = limitText(match.text);
+  if (!nextText || nextText === own.text) return false;
+
+  writeSavedWish({ ...own, text: nextText });
+  return true;
+}
+
+/**
  * 刷新云端心愿，并在完成后重新渲染邮箱。
  * 未配置云端时直接返回空数组；网络失败时保留上一次缓存。
  */
@@ -193,6 +211,8 @@ function refreshCloud(force = false) {
 
   cloudRefreshPromise = refreshCloudWishes({ force })
     .then(() => {
+      // 云端文字可能被后台修正过；先同步本机自己的那条，避免同一封心愿显示两遍。
+      syncOwnWishFromCloud();
       if (elements) renderList();
       updateBadge();
       updateCloudNote();
@@ -444,6 +464,8 @@ export function openMailbox() {
 
   window.clearTimeout(closeTimer);
   lastFocused = document.activeElement;
+  // 先用缓存里的最新云端文字修正本机副本，再渲染，避免旧文字与新文字同时出现。
+  syncOwnWishFromCloud();
   renderList();
   // 先显示缓存内容，再强制刷新云端；这样另一台设备刚写的心愿也能马上看到。
   void refreshCloud(true);

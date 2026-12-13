@@ -145,8 +145,14 @@ export function refreshCloudWishes(options = {}) {
 
       // 如果刷新请求发出后又成功投递了一条心愿，响应里可能还没有它；
       // 把本地新增的记录合并进来，避免刚写下的心愿短暂消失。
+      // 同一条 id 已经出现在响应里时，旧缓存必须丢弃：后台修正文字后，
+      // 否则旧文字会被当成“新投递”重新合并回来。
+      const fetchedIds = new Set(next.map((wish) => wish.id).filter(Boolean));
       const fresh = cachedWishes.filter(
-        (wish) => wish.text && !seen.has(wish.text)
+        (wish) =>
+          wish.text &&
+          !seen.has(wish.text) &&
+          !(wish.id && fetchedIds.has(wish.id))
       );
 
       cachedWishes = [...fresh, ...next].slice(0, limit);

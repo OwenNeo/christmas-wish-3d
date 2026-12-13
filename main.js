@@ -21,8 +21,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { getSavedWish, saveWish, initMailbox, initRestoreButton } from './wishMailbox.js?v=20261213-16';
-import { initAppleBlessingUI, openAppleWish, showAppleHint } from './appleBlessing.js?v=20261213-13';
+import { getSavedWish, saveWish, initMailbox, initRestoreButton } from './wishMailbox.js?v=20261213-17';
+import { initAppleBlessingUI, openAppleWish, showAppleHint } from './appleBlessing.js?v=20261213-14';
 
 /* =========================================================================
  * 1. 全局常量、DOM 与工具函数
@@ -4335,7 +4335,7 @@ try {
 } catch (error) {
   // 系统浏览器没有 WebGL 时，自动切换到只依赖 Canvas 2D 的轻量模式。
   console.warn('[ChristmasWish3D] 3D 初始化失败，尝试 2D 模式:', error);
-  import('./fallback2d.js?v=20261213-25')
+  import('./fallback2d.js?v=20261213-26')
     .then(({ startFallback }) => {
       if (!startFallback()) showInitFailure(error);
     })
